@@ -8,6 +8,12 @@
 - **On Windows and macOS**, starting mcplink with `--background` shows the tray or menu bar icon and defers WebView creation until you first open the main window. A normal foreground launch still opens the window immediately.
 - **Reopening** the hidden window restores the current page and unsaved input. Sharing continues while the window is hidden.
 
+## 依赖更新 / Dependency updates
+
+升级 `cookie` 至 0.18.3、`serde_json` 至 1.0.157，修复本次源码审计报告的四项漏洞。
+
+Updated `cookie` to 0.18.3 and `serde_json` to 1.0.157 to address four vulnerabilities reported by the source audit.
+
 ## 升级与下载 / Upgrade and downloads
 
 请手动下载安装 0.4.0。本次预览版未提供应用内更新所需的签名更新包。从 0.3.3 升级时，数据语义版本仍为 **5**，管理 API 仍为 **24**。先退出旧后台，再一起升级桌面、独立 CLI 和 Bridge。
