@@ -93,7 +93,7 @@ Windows CI 在打包前用 `scripts/prepare_windows_bundler.py` 通过 GitHub Re
 
 预览包可按 GitHub Pre-release 交付 macOS Apple Silicon 的 DMG、App ZIP、独立 CLI，以及 Windows x64 NSIS 安装包。本地签名和公证检查来自 `verification.json`；公开附件中的平台构建清单只保留对应签名状态字段，不附原始验收报告。
 
-固定源码提交后，在干净的公开源码检出目录构建，并等待同一提交的两平台 CI 完成。Windows 安装包从对应的成功 CI 获取，核对 CLI、桌面程序、许可及编译路径；Tauri 会将桌面 PE 内唯一的 bundle-type 标记从 `UNK` 改为 `NSS`，其余内容应与构建清单一致。
+固定源码提交后，在干净的公开源码检出目录构建，并等待同一提交的两平台 CI 完成。从对应的成功 CI 获取 `packages-macos-15` 和 `packages-windows-2025` 中的 `artifacts/build/{macos,windows}-release/` 公开附件。macOS 的 `--ci-fixture` 复用本次验收的测试构建，再独立构建并验证公开 DMG、App ZIP 和 CLI 归档。Windows 安装包需核对 CLI、桌面程序、许可及编译路径；Tauri 会将桌面 PE 内唯一的 bundle-type 标记从 `UNK` 改为 `NSS`，其余内容应与构建清单一致。
 
 分支推送和 Pull Request 运行完整 CI，tag 推送不重复执行同一套检查。创建 tag 前确认其源码提交已有成功的 macOS、Windows 和源码审计结果；附件构建清单的修订必须与 tag 解引用后的提交一致。没有对应成功记录时，可用 `workflow_dispatch` 对该引用运行完整验收，不能用其他提交或未完成作业替代。分支与 tag 过滤规则见 [GitHub 工作流语法](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onpushbranchestagsbranches-ignoretags-ignore)。
 

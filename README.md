@@ -7,7 +7,7 @@ mcplink 是一个桌面 / CLI 工具，可以把多个 MCP Server 或 HTTP API �
 
 A desktop and CLI tool that turns MCP servers or HTTP APIs into one Agent MCP entry, and turns MCP into a CLI for agents without MCP support.
 
-免费、MIT 开源，全本机管理功能，无需注册账号。上游服务仍保留各自的认证与访问要求。当前公开发布为 **[0.3.2 预览版](https://github.com/sw897/mcplink/releases/tag/v0.3.2)**。
+免费、MIT 开源，全本机管理功能，无需注册账号。上游服务仍保留各自的认证与访问要求。当前公开发布为 **[0.4.0 预览版](https://github.com/sw897/mcplink/releases/tag/v0.4.0)**。
 
 [下载](#install-and-build) · [快速上手](#quick-start) · [HTTP API 转 MCP](#http-api-to-mcp) · [CLI 指南](docs/agent-cli.md) · [项目文档](docs/README.md)
 
@@ -34,7 +34,7 @@ flowchart LR
 
 ## 安装
 
-下载 **[0.3.2 预览版](https://github.com/sw897/mcplink/releases/tag/v0.3.2)**，支持 macOS Apple Silicon 和 Windows x64。Release 提供安装包、独立 CLI、SHA-256 校验值和公开构建清单。
+下载 **[0.4.0 预览版](https://github.com/sw897/mcplink/releases/tag/v0.4.0)**，支持 macOS Apple Silicon 和 Windows x64。Release 提供安装包、独立 CLI、SHA-256 校验值和公开构建清单。
 
 | 平台 | 安装方式 |
 | --- | --- |
@@ -42,9 +42,9 @@ flowchart LR
 | Windows x64 | 运行 NSIS 安装包；也可使用独立 CLI ZIP。 |
 | 独立 CLI | 使用对应平台的 CLI 归档；或在源码目录运行 `cargo install --path crates/mcplink-core --locked`，并把 Cargo 的可执行目录加入 PATH。 |
 
-将应用与 CLI 保留在固定路径。桌面源码已提供「软件更新」：按需从 GitHub Releases 检查、下载签名更新包，确认后安装并重启后台，自动同步可识别的独立 CLI。其余 CLI 需手动更新。当前已发布 0.3.2 尚无该功能，首个带更新功能的版本须手动安装；操作与边界见[软件更新 / Software updates](docs/updates.md)。
+将应用与 CLI 保留在固定路径。桌面提供「软件更新」：按需从 GitHub Releases 检查、下载签名更新包，确认后安装并重启后台，自动同步可识别的独立 CLI。其余 CLI 需手动更新。0.4.0 未附签名更新包，请手动安装。操作与边界见[软件更新 / Software updates](docs/updates.md)。
 
-The desktop source includes on-demand GitHub Release updates with signed packages, explicit install confirmation and synchronization of recognized standalone CLIs. Install the first updater-enabled release manually; the existing published 0.3.2 does not include this feature.
+The desktop includes on-demand GitHub Release updates with signed packages, explicit install confirmation and synchronization of recognized standalone CLIs. Install 0.4.0 manually because this preview does not include signed update packages.
 
 当前源码的 management API 为 24，使用经过双向认证的本机加密会话，数据语义版本沿用 5。升级前请用旧版本退出后台，再一起升级桌面、CLI 和 Bridge。原生配置指向独立 CLI 时，也需要更新该 CLI。
 
@@ -116,7 +116,7 @@ mcplink cli check ./notes-cli/notes.mcplink.json
 
 注册基础 URL 和声明式 `httpApi` 工具定义，将路径、query、JSON 请求体和结果字段映射为 MCP 工具。
 
-源码仓库提供两个无需 Key 的示例。[安装包和独立 CLI 归档不包含这些文件](https://github.com/sw897/mcplink/releases/tag/v0.3.2)；请在克隆的源码目录中运行，或从 [`examples/http-api/`](examples/http-api/) 取用定义：
+源码仓库提供两个无需 Key 的示例。[安装包和独立 CLI 归档不包含这些文件](https://github.com/sw897/mcplink/releases/tag/v0.4.0)；请在克隆的源码目录中运行，或从 [`examples/http-api/`](examples/http-api/) 取用定义：
 
 ```sh
 mcplink connections save --stdin < examples/http-api/quickchart.json

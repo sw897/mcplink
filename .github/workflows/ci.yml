@@ -382,24 +382,19 @@ jobs:
         if: env.WINDOWS_NATIVE_GATES == 'true'
         timeout-minutes: 8
         run: python -u tests/e2e/windows_native_gates.py installed-mcp --record "$env:WINDOWS_NATIVE_RECORD"
-      - name: Curate public Windows distribution files
-        if: runner.os == 'Windows'
+      - name: macOS preview release entry point
+        if: runner.os == 'macOS'
+        run: npm run release:macos -- --ci-fixture
+      - name: Curate public distribution files
         shell: python {0}
         run: |
-          import json, subprocess, sys
+          import json, os, subprocess, sys
           from pathlib import Path
+          platform = 'windows' if os.name == 'nt' else 'macos'
           version = json.loads(Path('package.json').read_text())['version']
           directories = list(Path('artifacts/releases').glob(f'{version}/*'))
           assert len(directories) == 1
-          subprocess.run([sys.executable, 'scripts/upload_release_draft.py', '--tag', 'v' + version, '--directory', str(directories[0]), '--platform', 'windows', '--prepare-only', '--output', 'artifacts/build/windows-release'], check=True)
-      - name: macOS DMG acceptance
-        if: runner.os == 'macOS'
-        run: |
-          python3 tests/e2e/installed_app.py --dmg "target/fixture-bundle/release/bundle/dmg/mcplink_$(node -p 'require("./package.json").version')_aarch64.dmg" --record artifacts/e2e/ci-installed
-          npm run bundle
-          python3 tests/e2e/verify_package.py --record artifacts/e2e/ci-package
-          python3 tests/e2e/release_vault.py --binary target/release/bundle/macos/mcplink.app/Contents/MacOS/mcplink --record artifacts/e2e/ci-release-vault
-          python3 tests/e2e/release_vault.py --binary target/release/mcplink --record artifacts/e2e/ci-standalone-vault
+          subprocess.run([sys.executable, 'scripts/upload_release_draft.py', '--tag', 'v' + version, '--directory', str(directories[0]), '--platform', platform, '--prepare-only', '--output', f'artifacts/build/{platform}-release'], check=True)
       - name: Record source baseline
         shell: bash
         run: |
@@ -415,6 +410,7 @@ jobs:
             target/release/bundle/dmg/*.dmg
             target/release/bundle/nsis/*setup.exe
             artifacts/build/windows-release/*
+            artifacts/build/macos-release/*
 
 
   public-source:
@@ -423,7 +419,7 @@ jobs:
         && format('Windows native diagnostics ({0}, source audit skipped)', inputs.windows_native_fault)
         || 'public-source' }}
     if: ${{ !inputs.windows_native_fault || inputs.windows_native_fault == 'none' }}
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

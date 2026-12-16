@@ -1,4 +1,4 @@
-Third-party notices for mcplink 0.3.3
+Third-party notices for mcplink 0.4.0
 Generated from installed locked dependencies.
 
 ========================================================================

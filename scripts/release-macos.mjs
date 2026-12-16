@@ -4,8 +4,15 @@ import { join, resolve } from "node:path";
 
 const signed = process.argv.includes("--signed");
 const withUpdates = process.argv.includes("--with-updates");
-if (process.argv.slice(2).some((arg) => !["--signed", "--with-updates"].includes(arg))) {
-  throw new Error("Usage: npm run release:macos -- [--signed] [--with-updates]");
+const ciFixture = process.argv.includes("--ci-fixture");
+const fixtureBundle = resolve("target/fixture-bundle/release/bundle");
+const fixtureCli = join(fixtureBundle, "macos/mcplink.app/Contents/MacOS/mcplink");
+if (process.argv.slice(2).some((arg) => !["--signed", "--with-updates", "--ci-fixture"].includes(arg))) {
+  throw new Error("Usage: npm run release:macos -- [--signed] [--with-updates] [--ci-fixture]");
+}
+if (ciFixture && (signed || withUpdates || process.env.GITHUB_ACTIONS !== "true" ||
+    process.env.MCPLINK_E2E_BINARY !== fixtureCli || !existsSync(fixtureCli))) {
+  throw new Error("--ci-fixture requires this CI run's acceptance binary and an ad-hoc preview");
 }
 if (withUpdates && !process.env.TAURI_SIGNING_PRIVATE_KEY && !process.env.TAURI_SIGNING_PRIVATE_KEY_PATH)
   throw new Error("--with-updates requires an updater signing key in the environment");
@@ -47,10 +54,10 @@ const run = (program, args, env = process.env) => {
   }
 };
 run("python3", ["scripts/release_manifest.py", "--record", join(record, "source")]);
-run("npm", ["run", "check"]);
-run("npm", ["run", "bundle", "--", "--test-fixtures"]);
-const fixtureBundle = resolve("target/fixture-bundle/release/bundle");
-const fixtureCli = join(fixtureBundle, "macos/mcplink.app/Contents/MacOS/mcplink");
+if (!ciFixture) {
+  run("npm", ["run", "check"]);
+  run("npm", ["run", "bundle", "--", "--test-fixtures"]);
+}
 run("python3", ["tests/e2e/installed_app.py", "--dmg", join(fixtureBundle, `dmg/mcplink_${version}_aarch64.dmg`), "--record", join(record, "installed")]);
 run("python3", ["tests/e2e/agent_cli.py", "--record", join(record, "agent-cli")], { ...process.env, MCPLINK_E2E_BINARY: fixtureCli });
 run("python3", ["tests/e2e/daemon_lifecycle.py", "--record", join(record, "lifecycle")], { ...process.env, MCPLINK_E2E_BINARY: fixtureCli });
