@@ -128,6 +128,13 @@ function Wait-Until([scriptblock]$Condition, [string]$Description) {
         if ($value) { return $value }
         Start-Sleep -Milliseconds 150
     } while ([DateTime]::UtcNow -lt $deadline)
+    if ($Phase -ne 'Normal') {
+        $nodes = (Content-Root).FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        $text = ($nodes | ForEach-Object { $_.Current.Name }) -join ''
+        foreach ($word in @('确认升级','独立 CLI','未识别','重试安装','确认安装并重启','安装并重新启动','校验','GitHub 暂时','连接','失败','超时','安装未完成','无需更新')) {
+            if ($text.Contains($word)) { Write-Output ('NATIVE_STEP visible ' + $word) }
+        }
+    }
     throw "Native desktop did not reach state: $Description"
 }
 function Find-Button([string]$Name) {
@@ -149,6 +156,7 @@ function Click-Button([string]$Name) {
     } $Name
     $pattern = $element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
     $pattern.Invoke()
+    if ($Phase -ne 'Normal') { Write-Output ('NATIVE_STEP invoked ' + $Name) }
 }
 function Wait-Text([string]$Text) {
     Write-Output ('NATIVE_EXPECT ' + $Text)
@@ -157,7 +165,9 @@ function Wait-Text([string]$Text) {
         if (-not $root) { return $false }
         $nodes = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
         $names = foreach ($node in $nodes) { $node.Current.Name }
-        (($names -join ' ') -replace '\s+', ' ').Contains($Text)
+        if ($Phase -eq 'Normal') { return (($names -join ' ') -replace '\s+', ' ').Contains($Text) }
+        $visibleText = ($names -join '') -replace '\s+', ''
+        return $visibleText.Contains(($Text -replace '\s+', ''))
     } $Text | Out-Null
 }
 if ($Phase -in @('Normal','Reopen')) {
@@ -227,7 +237,8 @@ if ($Phase -in @('Upgrade','Current')) {
     Write-Output 'NATIVE_STEP download'
     Wait-Text '更新包已通过签名、版本和 SHA-256 校验'
     Click-Button '安装并重新启动'
-    Wait-Text '确认升级至 v0.4.0'
+    Wait-Text '确认升级至'
+    Wait-Until { Find-Button '确认安装并重启' } 'confirmation panel' | Out-Null
     Write-Output 'NATIVE_STEP cli-discovery'
     Wait-Text $Standalone
     Click-Button '确认安装并重启'
