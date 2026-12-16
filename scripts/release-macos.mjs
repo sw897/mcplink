@@ -16,6 +16,12 @@ if (ciFixture && (signed || withUpdates || process.env.GITHUB_ACTIONS !== "true"
 }
 if (withUpdates && !process.env.TAURI_SIGNING_PRIVATE_KEY && !process.env.TAURI_SIGNING_PRIVATE_KEY_PATH)
   throw new Error("--with-updates requires an updater signing key in the environment");
+// Keep the updater identity out of build tools, package hooks and acceptance runs.
+const updaterEnv = {};
+for (const name of ["TAURI_SIGNING_PRIVATE_KEY", "TAURI_SIGNING_PRIVATE_KEY_PATH", "TAURI_SIGNING_PRIVATE_KEY_PASSWORD"]) {
+  if (process.env[name] !== undefined) updaterEnv[name] = process.env[name];
+  delete process.env[name];
+}
 if (process.platform !== "darwin" || process.arch !== "arm64") {
   throw new Error("The release entry point currently supports macOS Apple Silicon");
 }
@@ -92,5 +98,5 @@ const packageReport = JSON.parse(readFileSync(join(record, "package/package-repo
 const installedReport = JSON.parse(readFileSync(join(record, "installed/report.json"), "utf8"));
 const lifecycleReport = JSON.parse(readFileSync(join(record, "lifecycle/report.json"), "utf8"));
 writeFileSync(join(output, "verification.json"), JSON.stringify({ version, signed, developer_id_signed: packageReport.developer_id_signed, notarized: packageReport.notarized, package: packageReport.conclusion, installed: installedReport.conclusion, installed_scenarios: installedReport.scenarios, agent_cli: JSON.parse(readFileSync(join(record, "agent-cli/report.json"), "utf8")).conclusion, lifecycle: lifecycleReport.conclusion, lifecycle_scenarios: lifecycleReport.scenarios, limits: installedReport.limits }, null, 2) + "\n");
-if (withUpdates) run("python3", ["scripts/prepare_updater.py", "--directory", output, "--platform", "macos"]);
+if (withUpdates) run("python3", ["scripts/prepare_updater.py", "--directory", output, "--platform", "macos"], { ...process.env, ...updaterEnv });
 console.log(`Release candidate: ${output}`);

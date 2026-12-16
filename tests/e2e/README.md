@@ -70,3 +70,15 @@ CI 为 macOS 和 Windows 分别构建并运行适用场景，只上传 `packages
 同一分支有更新时取消被替代的验收作业，避免重复占用运行资源。源码安全审计在 macOS Apple Silicon 上独立运行，使用 Homebrew 预编译工具。应用在 macOS Apple Silicon 和 Windows x64 上构建验收。
 
 tag 推送不重复触发分支 CI；发布门禁仍是该 tag 对应提交的完整双平台成功记录。界面测试以持久状态确认结果；会自动消失的 toast 不作为服务错误仍被保留的唯一证据，业务请求仍按计数核对且不自动重试。
+
+### 已发布的 0.3.3 → 0.4.0 原生升级
+
+手动运行 **Published desktop upgrade** 工作流，或在全新的、用完即丢弃的 Windows x64 / macOS Apple Silicon 虚拟机交互账号中运行下列命令。需要 Python 3.11+、curl、可访问 GitHub 的网络，以及 Windows WebView2 / macOS Swift 和辅助功能权限。
+
+```sh
+python tests/e2e/released_upgrade.py --disposable-account --record artifacts/e2e/public-upgrade
+```
+
+**不要在日常账号运行。** 会在当前账号中安装正式旧版、写入独立 CLI、使用原生系统凭据库和默认应用数据目录。测试后销毁整个虚拟机。不要上传记录目录。该用例只适用于最新预览仍为 0.4.0 的时间段。
+
+脚本固定 0.3.3 的公开构建清单和原包哈希，使用独立的合成 Agent 配置、Token 和 OAuth，验证真实 Bridge 调用。仅旧版由脚本安装。新版必须由已安装应用的「软件更新」检查、下载、验签并确认安装。验收检查新桌面 PID、独立 CLI 同步、后台版本与实例变化、原凭据和配置、MCP 调用、更新面板显示当前版本、后台启动及首次开窗。没有 GUI、系统权限或网络时应记录阻塞。HTTP 测试和安装包覆盖不计入该验收。

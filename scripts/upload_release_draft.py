@@ -66,6 +66,8 @@ def prepare(directory, platform, tag, staging):
 
 
 def main():
+    if not __debug__:
+        raise SystemExit("Validation requires Python assertions")
     parser = argparse.ArgumentParser()
     parser.add_argument("--tag", required=True)
     parser.add_argument("--directory", type=Path, required=True)

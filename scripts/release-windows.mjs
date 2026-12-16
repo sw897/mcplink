@@ -18,6 +18,12 @@ if (ciPrebuilt && (signed || withUpdates || process.env.GITHUB_ACTIONS !== "true
   throw new Error("--ci-prebuilt requires an unsigned preview build from this CI run");
 if (withUpdates && !process.env.TAURI_SIGNING_PRIVATE_KEY && !process.env.TAURI_SIGNING_PRIVATE_KEY_PATH)
   throw new Error("--with-updates requires an updater signing key in the environment");
+// Keep the updater identity out of build tools, package hooks and acceptance runs.
+const updaterEnv = {};
+for (const name of ["TAURI_SIGNING_PRIVATE_KEY", "TAURI_SIGNING_PRIVATE_KEY_PATH", "TAURI_SIGNING_PRIVATE_KEY_PASSWORD"]) {
+  if (process.env[name] !== undefined) updaterEnv[name] = process.env[name];
+  delete process.env[name];
+}
 if (process.platform !== "win32" || process.arch !== "x64")
   throw new Error("Windows x64 is required");
 const env = { ...process.env };
@@ -35,8 +41,8 @@ const version = JSON.parse(readFileSync("package.json", "utf8")).version;
 const stamp = new Date().toISOString().replaceAll(/[:.]/g, "-");
 const record = resolve(`artifacts/e2e/release-windows/${stamp}`);
 mkdirSync(record, { recursive: true });
-const run = (command, args) =>
-  execFileSync(command, args, { stdio: "inherit", env });
+const run = (command, args, environment = env) =>
+  execFileSync(command, args, { stdio: "inherit", env: environment });
 if (!env.npm_execpath)
   throw new Error("Start this script through npm run release:windows");
 const npm = (args) => run(process.execPath, [env.npm_execpath, ...args]);
@@ -218,5 +224,5 @@ writeFileSync(
     2,
   ) + "\n",
 );
-if (withUpdates) run("python", ["scripts/prepare_updater.py", "--directory", output, "--platform", "windows"]);
+if (withUpdates) run("python", ["scripts/prepare_updater.py", "--directory", output, "--platform", "windows"], { ...process.env, ...updaterEnv });
 console.log(`Release candidate: ${output}`);

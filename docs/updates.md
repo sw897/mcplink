@@ -13,9 +13,9 @@ The desktop's **Software updates** panel checks GitHub Releases, downloads a pla
 
 Check the version and notes, download the package, then review and confirm installation. Downloads can be cancelled. The app stops its shared backend before installing and restarting. Reload the MCP entry in connected agents afterwards.
 
-只接受本项目已发布 Release 对应的 macOS Apple Silicon / Windows x64 更新包。新版本缺少本平台签名更新文件时，会显示「尚未提供本平台的签名更新包」，可以打开发布页面手动下载；不会把缺文件或网络失败显示成「已是最新」。0.3.3 起提供应用内更新功能。0.4.0 预览版未附签名更新包，请手动安装。
+只接受本项目已发布 Release 对应的 macOS Apple Silicon / Windows x64 更新包。新版本缺少本平台签名更新文件时，会显示「尚未提供本平台的签名更新包」，可以打开发布页面手动下载；不会把缺文件或网络失败显示成「已是最新」。0.3.3 起提供应用内更新功能。0.4.0 已补发双平台签名更新包。使用固定钥匙串助手的 Mac 必须沿用匹配的本机签名部署，公开预览包的 ad-hoc 签名不满足该要求。
 
-Only packages for this repository's published macOS Apple Silicon and Windows x64 releases are accepted. Missing updater files are reported separately from an up-to-date result. In-app updates are available starting with 0.3.3. Install the 0.4.0 preview manually because it does not include signed update packages.
+Only packages for this repository's published macOS Apple Silicon and Windows x64 releases are accepted. Missing updater files are reported separately from an up-to-date result. In-app updates are available starting with 0.3.3. Signed updater assets are available for 0.4.0. Macs with a pinned Keychain helper require a local build signed with the matching certificate.
 
 ## 数据与 CLI / Data and CLI
 

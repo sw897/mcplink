@@ -28,13 +28,17 @@ def names(platform, version):
     return ("windows-x86_64", f"mcplink_{version}_x64-setup.exe", "windows-updater.json")
 
 
+def unsigned_env():
+    return {k: v for k, v in os.environ.items() if not k.startswith("TAURI_SIGNING_PRIVATE_KEY")}
+
+
 def verifier():
-    subprocess.run(["cargo", "build", "--locked", "-q", "-p", "mcplink-desktop", "--example", "updater_verify"], cwd=ROOT, check=True)
+    subprocess.run(["cargo", "build", "--locked", "-q", "-p", "mcplink-desktop", "--example", "updater_verify"], cwd=ROOT, check=True, env=unsigned_env())
     return ROOT / "target/debug/examples" / ("updater_verify.exe" if os.name == "nt" else "updater_verify")
 
 
-def verify_signature(program, key, payload, signature, version):
-    result = subprocess.run([str(program), str(key), str(payload), str(signature), version], capture_output=True, text=True, encoding="utf-8")
+def verify_signature(program, key, payload, signature, version, *metadata):
+    result = subprocess.run([str(program), str(key), str(payload), str(signature), version, *metadata], env=unsigned_env(), capture_output=True, text=True, encoding="utf-8")
     if result.returncode:
         raise ValueError("Updater signature, key or signed version did not verify")
     report = json.loads(result.stdout)
@@ -89,7 +93,9 @@ def check_candidate(directory, manifest):
 def verify_update(directory, platform, version, program=None, key=PUBLIC_KEY):
     """Used again before upload; never trust an earlier verification boolean."""
     target, payload_name, manifest_name = names(platform, version)
-    manifest = json.loads((directory / manifest_name).read_text())
+    metadata_file = directory / manifest_name
+    assert metadata_file.is_file() and not metadata_file.is_symlink() and metadata_file.stat().st_size <= 256 * 1024
+    manifest = json.loads(metadata_file.read_bytes())
     assert manifest["version"] == version and set(manifest["platforms"]) == {target}, "Updater platform/version mismatch"
     entry = manifest["platforms"][target]
     assert entry["url"] == f"https://github.com/sw897/mcplink/releases/download/v{version}/{payload_name}", "Unexpected updater URL"
@@ -97,8 +103,27 @@ def verify_update(directory, platform, version, program=None, key=PUBLIC_KEY):
     assert all(p.is_file() and not p.is_symlink() for p in (payload, signature)), "Invalid updater artifact"
     assert 0 < entry["size"] <= MAX_PACKAGE_BYTES and payload.stat().st_size == entry["size"] and sha(payload) == entry["sha256"], "Updater size/hash mismatch"
     assert signature.stat().st_size <= 16384 and signature.read_text().strip() == entry["signature"], "Updater signature file mismatch"
-    verify_signature(program or verifier(), key, payload, signature, version)
+    metadata = (target, str(directory / manifest_name)) if key == PUBLIC_KEY else ()
+    verify_signature(program or verifier(), key, payload, signature, version, *metadata)
     return {payload_name, payload_name + ".sig", manifest_name}
+
+
+def sign_update(stage, platform, version, program, key=PUBLIC_KEY):
+    target, payload_name, manifest_name = names(platform, version)
+    payload = stage / payload_name
+    assert 0 < payload.stat().st_size <= MAX_PACKAGE_BYTES, "Update package exceeds download limit"
+    signer = ROOT / "node_modules/@tauri-apps/cli/tauri.js"
+    # Signer output can contain key material: discard it and report only success/failure.
+    result = subprocess.run(["node", str(signer), "signer", "sign", "--app-version", version, payload.name], cwd=stage, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+    assert result.returncode == 0, "Updater signing failed; check signing key environment"
+    signature = stage / (payload.name + ".sig")
+    report = verify_signature(program, key, payload, signature, version)
+    metadata = {"version": version, "notes": f"mcplink {version}", "platforms": {target: {
+        "url": f"https://github.com/sw897/mcplink/releases/download/v{version}/{payload_name}",
+        "signature": signature.read_text().strip(), "sha256": report["sha256"], "size": report["bytes"],
+    }}}
+    (stage / manifest_name).write_text(json.dumps(metadata, indent=2) + "\n")
+    verify_update(stage, platform, version, program, key)
 
 
 def prepare(directory, platform, key=PUBLIC_KEY, fixture=False):
@@ -124,20 +149,7 @@ def prepare(directory, platform, key=PUBLIC_KEY, fixture=False):
         else:
             assert payload_name in manifest["artifacts"], "Verified NSIS installer is required"
             shutil.copyfile(directory / payload_name, payload)
-        assert 0 < payload.stat().st_size <= MAX_PACKAGE_BYTES, "Update package exceeds download limit"
-        signer = ROOT / "node_modules/@tauri-apps/cli/tauri.js"
-        # Signer output can contain key material: capture it and report only success/failure.
-        result = subprocess.run(["node", str(signer), "signer", "sign", "--app-version", version, payload.name], cwd=stage, capture_output=True, text=True)
-        assert result.returncode == 0, "Updater signing failed; check signing key environment"
-        signature = stage / (payload.name + ".sig")
-        report = verify_signature(program, key, payload, signature, version)
-        target = names(platform, version)[0]
-        metadata = {"version": version, "notes": f"mcplink {version}", "platforms": {target: {
-            "url": f"https://github.com/sw897/mcplink/releases/download/v{version}/{payload_name}",
-            "signature": signature.read_text().strip(), "sha256": report["sha256"], "size": report["bytes"],
-        }}}
-        (stage / manifest_name).write_text(json.dumps(metadata, indent=2) + "\n")
-        verify_update(stage, platform, version, program, key)
+        sign_update(stage, platform, version, program, key)
         for name in sorted(additions):
             shutil.copyfile(stage / name, directory / name)
     for name in additions:
@@ -150,6 +162,8 @@ def prepare(directory, platform, key=PUBLIC_KEY, fixture=False):
 
 
 def main():
+    if not __debug__:
+        raise SystemExit("Validation requires Python assertions")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, required=True)
     parser.add_argument("--platform", choices=["macos", "windows"], required=True)

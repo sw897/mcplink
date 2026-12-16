@@ -81,7 +81,7 @@ SignPath 接入须使用其[可信 GitHub 构建流程](https://docs.signpath.io
 
 `release-windows.yml` 也仅手动运行，tag 与版本须匹配。需要 `WINDOWS_CERTIFICATE`（PFX 的 Base64）、`WINDOWS_CERTIFICATE_PASSWORD` 和 `WINDOWS_SIGNING_CERTIFICATE_SHA1` secrets；可选仓库变量 `WINDOWS_TIMESTAMP_URL`。PFX 只经 runner 临时文件导入当前用户证书库，结束时清理文件和指定私钥。使用非导出硬件或签名服务时，在持有该身份的 Windows 环境运行本地签名入口，按相同验证标准交付，不把服务机密写进配置。
 
-两个签名发布工作流还要求 `TAURI_SIGNING_PRIVATE_KEY`（Tauri 更新签名私钥文件的完整正文），以及可选的 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。更新签名身份独立于 Apple、Windows 系统代码签名；工作流缺少更新签名密钥时拒绝生成更新附件，不降级为无签名升级。
+两个手动工作流负责平台系统签名和草稿，不接收 Tauri 私钥。草稿仍需在本地完成下文的双平台更新签名与回读核验。普通 CI 的预览构建也可以直接进入该步骤。
 
 签名、安装包和 CLI 验收都通过后，工作流创建或补充匹配 tag 的 **Release 草稿**，拒绝覆盖已有同名文件或修改已发布 Release；两平台元数据使用平台前缀。上传入口按安装包白名单、源码修订与 SHA-256 验证文件，仅输出允许的构建来源字段与签名布尔值；`verification.json` 和原始验收材料留在本地或临时 runner，不上传。可用 `--prepare-only --output NEW_DIRECTORY` 先检查公开文件集。正式公开发布从草稿单独执行。工作流固定第三方 Action 的提交 SHA。Runner 平台依据 [GitHub 官方标签表](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job)。
 
@@ -103,7 +103,7 @@ Windows CI 在打包前用 `scripts/prepare_windows_bundler.py` 通过 GitHub Re
 
 ## 应用内更新包 / Updater assets
 
-在正常候选验收之外，用 `--with-updates` 生成应用内更新附件。密钥只通过环境传入：`TAURI_SIGNING_PRIVATE_KEY_PATH` 指向本机私钥，或 CI 的 `TAURI_SIGNING_PRIVATE_KEY` 提供正文；密码使用 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。不要把密钥写进源码、命令参数、报告或发布附件。
+在正常候选验收之外，用 `--with-updates` 生成应用内更新附件。密钥只通过环境传入：`TAURI_SIGNING_PRIVATE_KEY_PATH` 指向本机私钥，如需口令，通过本机安全输入设置 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。不要把密钥写进源码、命令参数、报告或发布附件。
 
 ```sh
 npm run release:macos -- --with-updates
@@ -125,3 +125,31 @@ npm run release:windows -- --with-updates
 普通 CI 不接触发布私钥，仍构建原有预览安装包，并用临时测试身份运行 `tests/e2e/updater.py`。测试密钥和下载夹具只在标记的隔离 home 使用；release 构建没有测试更新源或公钥覆盖能力，上传脚本也不接受测试身份。原生 Windows 应用内升级须另外从已安装旧版实际确认安装、重启与保留数据，不能把 HTTP 契约测试算作安装通过。
 
 The updater uses version-bound Minisign signatures independently of OS publisher signing. Release maintainers retain the private key; only the public trust root is committed. `--with-updates` signs verified platform packages and creates separate platform metadata. Public upload rechecks the signatures, exact version and file whitelist. Standard CI uses ephemeral fixture keys, never the release identity. See [Tauri updater](https://v2.tauri.app/plugin/updater/) for the platform installer format and signing model.
+
+### 在本地给双平台草稿签名或补发更新
+
+预览版和稳定版都可以在同一台受信任的 Mac 或 Windows 签名机上处理。无需 Apple 或 Windows 代码签名证书。使用已审阅的源码、锁定的依赖、Python 3.11+、Rust、Node 和已登录的 GitHub CLI。只在本地签名命令中提供 Tauri 原始密钥文件路径。私钥和口令不得进入源码、构建工件或 Actions。
+
+1. 固定 tag 和完整提交，核对两平台 CI 和源码审计。把两平台原始安装包、CLI 归档、平台构建清单和平台 SHA256SUMS 放入同一个新目录。对已发布版本从对应 Release 下载。先按构建清单和独立核对的 SHA-256 确认 App ZIP、NSIS 的来源。
+2. 签名机执行 `prepare`，生成新目录。下例使用 Bash，变量值由维护者从已核对的公开构建记录和本机密钥管理工具取得。需要口令时在子 shell 内使用隐藏输入或本机密码管理器，禁用命令跟踪。
+3. 执行 `check` 再执行 `upload`。草稿传 `--draft`，已发布版本省略。GitHub 标为 Pre-release 时传 `--preview`。这些参数只核对状态。两个平台公钥、版本、签名、大小、SHA-256、URL 和文件集合全部通过后才允许上传。
+4. 脚本先上传归档及两个签名，校验服务器摘要后再传两份 JSON，最后回下载两平台载荷与更新元数据重新验签。失败时保留签名目录原样重试。同名不同内容会停止，不覆盖附件。原始构建清单描述首次构建，补发时在 Release 说明中追加签名状态、来源提交及脚本输出的五行校验值。
+5. **发布草稿前必须运行 `audit`**。缺少任一平台文件、远端 tag 或原包发生变化、回下载不匹配时停止。确认说明及预览状态后单独公开草稿。公开后移除 `--draft` 再跑一次 `audit`，然后进行应用内验收。
+
+```bash
+set -e
+common=(--source "$SOURCE" --stage "$STAGE" --version "$VERSION" --revision "$REVISION")
+(
+  set +x
+  export TAURI_SIGNING_PRIVATE_KEY_PATH="$LOCAL_KEY_FILE"
+  read -rs -p 'Updater passphrase: ' TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+  export TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+  python3 scripts/release_updates.py prepare "${common[@]}" \
+    --zip-sha256 "$ZIP_SHA256" --windows-sha256 "$NSIS_SHA256"
+)
+python3 scripts/release_updates.py check "${common[@]}"
+python3 scripts/release_updates.py upload "${common[@]}" --draft --preview
+python3 scripts/release_updates.py audit "${common[@]}" --draft --preview
+```
+
+已有独立归档参考值时 `prepare` 可加 `--tar-sha256`。后续检查会再次从 App ZIP 生成规范化归档并逐字节比对，请保持压缩环境一致。不要将补发结果写成原 CI 的验证结论。若原包来自独立的 `--with-updates` 构建，则沿用其签名目录及草稿上传流程，不要重新签署已有附件。
