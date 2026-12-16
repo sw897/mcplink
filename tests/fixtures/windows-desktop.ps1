@@ -1,5 +1,7 @@
 param([Parameter(Mandatory=$true)][int]$DesktopProcess,
-      [Parameter(Mandatory=$true)][string]$DesktopPath)
+      [Parameter(Mandatory=$true)][string]$DesktopPath,
+      [ValidateSet('Normal','Upgrade','Current','Reopen')][string]$Phase='Normal',
+      [string]$Standalone)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding
 Add-Type -AssemblyName UIAutomationClient
@@ -120,7 +122,7 @@ trap {
     exit 1
 }
 function Wait-Until([scriptblock]$Condition, [string]$Description) {
-    $deadline = [DateTime]::UtcNow.AddSeconds(35)
+    $deadline = [DateTime]::UtcNow.AddSeconds($(if ($Phase -eq 'Normal') {35} else {120}))
     do {
         $value = & $Condition
         if ($value) { return $value }
@@ -140,6 +142,9 @@ function Click-Button([string]$Name) {
     Write-Output ('NATIVE_ACTION ' + $Name)
     $element = Wait-Until {
         $button = Find-Button $Name
+        if ($button -and $button.Current.IsOffscreen -and $Phase -eq 'Upgrade') {
+            $button.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView()
+        }
         if ($button -and $button.Current.IsEnabled -and -not $button.Current.IsOffscreen) { $button }
     } $Name
     $pattern = $element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
@@ -155,6 +160,7 @@ function Wait-Text([string]$Text) {
         (($names -join ' ') -replace '\s+', ' ').Contains($Text)
     } $Text | Out-Null
 }
+if ($Phase -in @('Normal','Reopen')) {
 Write-Output 'NATIVE_STEP lazy-start'
 $background = Start-Process -WindowStyle Hidden -FilePath $DesktopPath -ArgumentList '--background' -PassThru
 try {
@@ -174,6 +180,7 @@ try {
 } finally {
     foreach ($launch in $launches) { if (-not $launch.HasExited) { $launch.Kill() } }
 }
+}
 Write-Output 'NATIVE_STEP window'
 $script:handle = Wait-Until {
     Get-Process -Id $DesktopProcess -ErrorAction Stop | Out-Null
@@ -189,6 +196,31 @@ Window-State
 Wait-Until { Content-Root } 'owned WebView2 native accessibility provider' | Out-Null
 if ([McplinkWindow]::Hosts($DesktopProcess).Length -ne 1 -or -not (Test-Path -LiteralPath $env:WEBVIEW2_USER_DATA_FOLDER)) {
     throw 'Expected one main window using the isolated WebView profile'
+}
+if ($Phase -eq 'Reopen') { Write-Output 'PASS first window'; exit 0 }
+if ($Phase -in @('Upgrade','Current')) {
+    Click-Button '软件更新'
+    $version = if ($Phase -eq 'Upgrade') { 'v0.3.3' } else { 'v0.4.0' }
+    Wait-Text $version
+    $condition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox)
+    $toggle = (Content-Root).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+    if (-not $toggle -or $toggle.Current.Name -ne '包含预览版') { throw 'Missing preview toggle' }
+    $pattern = $toggle.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    if ($pattern.Current.ToggleState -eq 'Off') { $pattern.Toggle() }
+    Wait-Until { $pattern.Current.ToggleState -eq 'On' } 'preview' | Out-Null
+    Click-Button '检查更新'
+    if ($Phase -eq 'Current') {
+        Wait-Text '当前版本无需更新'
+        exit 0
+    }
+    Wait-Text '发现新版本 v0.4.0'
+    Click-Button '下载更新包'
+    Wait-Text '更新包已通过签名、版本和 SHA-256 校验'
+    Click-Button '安装并重新启动'
+    Wait-Text '确认升级至 v0.4.0'
+    Wait-Text $Standalone
+    Click-Button '确认安装并重启'
+    exit 0
 }
 Write-Output 'NATIVE_STEP navigation'
 Click-Button '统一入口'
