@@ -24,21 +24,20 @@ public static class McplinkWindow {
     GetClassName(hwnd, name, name.Capacity);
     return name.ToString();
   }
-  public static IntPtr VisibleHost(uint owner) {
-    var host = IntPtr.Zero;
+  public static IntPtr[] Hosts(uint owner) {
+    var hosts = new List<IntPtr>();
     EnumWindows(delegate(IntPtr hwnd, IntPtr data) {
       uint process;
       GetWindowThreadProcessId(hwnd, out process);
-      if (process == owner && IsWindowVisible(hwnd)) {
+      if (process == owner) {
         var name = ClassName(hwnd);
         if (name == "Tauri Window" || name == "Tao Window") {
-          host = hwnd;
-          return false;
+          hosts.Add(hwnd);
         }
       }
       return true;
     }, IntPtr.Zero);
-    return host;
+    return hosts.ToArray();
   }
   public static IntPtr[] Candidates(IntPtr host, uint owner) {
     var windows = new List<IntPtr>();
@@ -80,17 +79,27 @@ function Window-State {
     Write-Output ('NATIVE_HWND ' + ($counts | ConvertTo-Json -Compress))
     Write-Output ('NATIVE_PROVIDERS ' + (ConvertTo-Json -InputObject @($providers) -Compress -Depth 4))
 }
+function Web-Document([IntPtr]$WindowHandle) {
+    # A stitched provider can include the native title bar's "关闭" button.
+    # Invoke only controls inside the WebView document.
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($WindowHandle)
+    $document = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [System.Windows.Automation.ControlType]::Document)
+    return $root.FindFirst([System.Windows.Automation.TreeScope]::Subtree, $document)
+}
 function Content-Root {
     # wry's top-level HWND may not stitch its child WebView2 provider into UIA.
     # Scope the real native content HWND through the owned host's child chain.
     $candidates = [McplinkWindow]::Candidates($script:handle, $DesktopProcess)
     if ($script:providerHandle -ne [IntPtr]::Zero -and $script:providerHandle -in $candidates) {
-        return [System.Windows.Automation.AutomationElement]::FromHandle($script:providerHandle)
+        return Web-Document $script:providerHandle
     }
     $script:providerHandle = [IntPtr]::Zero
     foreach ($content in $candidates) {
         try {
-            $root = [System.Windows.Automation.AutomationElement]::FromHandle($content)
+            $root = Web-Document $content
+            if (-not $root) { continue }
             $name = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, '统一入口')
             $found = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $name)
             if ($found -and $found.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button) {
@@ -106,6 +115,7 @@ function Content-Root {
 }
 trap {
     Window-State
+    Write-Output ('NATIVE_VISIBLE ' + [McplinkWindow]::IsWindowVisible($script:handle))
     Write-Output ('NATIVE_ERROR ' + $_.Exception.GetType().Name)
     exit 1
 }
@@ -145,18 +155,41 @@ function Wait-Text([string]$Text) {
         (($names -join ' ') -replace '\s+', ' ').Contains($Text)
     } $Text | Out-Null
 }
+Write-Output 'NATIVE_STEP lazy-start'
+$background = Start-Process -WindowStyle Hidden -FilePath $DesktopPath -ArgumentList '--background' -PassThru
+try {
+    if (-not $background.WaitForExit(15000) -or $background.ExitCode -ne 0) { throw 'Background handoff failed' }
+} finally {
+    if (-not $background.HasExited) { $background.Kill() }
+}
+if ([McplinkWindow]::Hosts($DesktopProcess).Length -ne 0 -or (Test-Path -LiteralPath $env:WEBVIEW2_USER_DATA_FOLDER)) {
+    throw 'Background startup created a main window or WebView profile'
+}
+$launches = @()
+try {
+    foreach ($i in 1..2) { $launches += Start-Process -WindowStyle Hidden -FilePath $DesktopPath -PassThru }
+    foreach ($launch in $launches) {
+        if (-not $launch.WaitForExit(15000) -or $launch.ExitCode -ne 0) { throw 'First open handoff failed' }
+    }
+} finally {
+    foreach ($launch in $launches) { if (-not $launch.HasExited) { $launch.Kill() } }
+}
 Write-Output 'NATIVE_STEP window'
 $script:handle = Wait-Until {
     Get-Process -Id $DesktopProcess -ErrorAction Stop | Out-Null
     # Startup can expose other top-level windows before the Tauri host exists.
-    $window = [McplinkWindow]::VisibleHost($DesktopProcess)
-    if ($window -ne [IntPtr]::Zero) { $window }
+    $windows = [McplinkWindow]::Hosts($DesktopProcess)
+    if ($windows.Length -gt 1) { throw 'Concurrent open created multiple main windows' }
+    if ($windows.Length -eq 1 -and [McplinkWindow]::IsWindowVisible($windows[0])) { $windows[0] }
 } 'visible owned Tauri window (interactive Windows desktop required)'
 [McplinkWindow]::MoveWindow($script:handle, 0, 0, 1000, 740, $true) | Out-Null
 [McplinkWindow]::SetForegroundWindow($script:handle) | Out-Null
 Write-Output 'NATIVE_STEP provider'
 Window-State
 Wait-Until { Content-Root } 'owned WebView2 native accessibility provider' | Out-Null
+if ([McplinkWindow]::Hosts($DesktopProcess).Length -ne 1 -or -not (Test-Path -LiteralPath $env:WEBVIEW2_USER_DATA_FOLDER)) {
+    throw 'Expected one main window using the isolated WebView profile'
+}
 Write-Output 'NATIVE_STEP navigation'
 Click-Button '统一入口'
 Wait-Until { Find-Button '创建统一入口' } 'entry navigation' | Out-Null
@@ -197,7 +230,7 @@ Write-Output 'NATIVE_STEP tray-reopen'
 if (-not [McplinkWindow]::PostMessage($script:handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'Cannot close owned window' }
 Wait-Until { -not [McplinkWindow]::IsWindowVisible($script:handle) } 'window hidden to tray' | Out-Null
 if ((Get-Process -Id $DesktopProcess).HasExited) { throw 'Closing the window exited the desktop process' }
-$reopen = Start-Process -FilePath $DesktopPath -PassThru
+$reopen = Start-Process -WindowStyle Hidden -FilePath $DesktopPath -PassThru
 try {
     Wait-Until { [McplinkWindow]::IsWindowVisible($script:handle) } 'single-instance reopen' | Out-Null
     if (-not $reopen.WaitForExit(15000) -or $reopen.ExitCode -ne 0) { throw 'Second desktop instance did not hand off cleanly' }

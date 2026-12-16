@@ -1,4 +1,4 @@
-"""Verify an installed Windows Tauri/WebView2 window through native UI Automation.
+"""Verify Windows Tauri/WebView2 startup and operation through native UI Automation.
 
 This is separate from the Chrome renderer test. Missing interactive desktop or
 accessibility support is a failed acceptance, never a simulated success.
@@ -12,12 +12,15 @@ import subprocess
 import traceback
 
 import run as e2e
+from daemon_lifecycle import wait_until
 from http_api import ApiServer, tool
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--installer", type=Path, required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--installer", type=Path)
+    source.add_argument("--directory", type=Path, help="Test an unpacked fixture build without installing it")
     parser.add_argument("--record", type=Path, required=True)
     args = parser.parse_args()
     assert os.name == "nt", "Native UI Automation requires Windows"
@@ -27,18 +30,20 @@ def main():
     fixture.mkdir()
     harness = e2e.Harness(fixture)
     api = ApiServer()
-    directory = record / "Installed Applications/mcplink"
+    directory = args.directory.resolve() if args.directory else record / "Installed Applications/mcplink"
     process = None
     desktop_log = None
     original_binary = e2e.BINARY
-    report = {"conclusion": "FAIL", "scope": "installed Tauri and WebView2; native Windows UI Automation; synthetic Vault and upstream"}
+    report = {"conclusion": "FAIL", "installed": bool(args.installer),
+              "scope": "Tauri and WebView2; native Windows UI Automation; synthetic Vault and upstream"}
     try:
-        command = subprocess.list2cmdline([str(args.installer.resolve()), "/S"]) + " /D=" + str(directory)
-        installed = subprocess.run(command, env=harness.environment, capture_output=True, timeout=180)
-        assert installed.returncode == 0, "NSIS installation failed"
+        if args.installer:
+            command = subprocess.list2cmdline([str(args.installer.resolve()), "/S"]) + " /D=" + str(directory)
+            installed = subprocess.run(command, env=harness.environment, capture_output=True, timeout=180)
+            assert installed.returncode == 0, "NSIS installation failed"
         desktop = directory / "mcplink-desktop.exe"
         e2e.BINARY = directory / "mcplink.exe"
-        assert desktop.is_file() and e2e.BINARY.is_file(), "Installed native application missing"
+        assert desktop.is_file() and e2e.BINARY.is_file(), "Desktop or CLI missing"
         report["desktop_sha256"] = hashlib.sha256(desktop.read_bytes()).hexdigest()
         connection = harness.rpc("connections.save", {"name": "windows_api", "title": "Windows API 验收", "definition": {
             "url": api.endpoint, "headers": {"Authorization": "Bearer fixture-http-api"}, "httpApi": {
@@ -47,7 +52,15 @@ def main():
             "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--force-renderer-accessibility",
             "WEBVIEW2_USER_DATA_FOLDER": str(record / "webview2")}
         desktop_log = (record / "desktop-process.log").open("w", encoding="utf-8")
-        process = subprocess.Popen([str(desktop)], env=environment, stdout=desktop_log, stderr=subprocess.STDOUT)
+        # Make the tray itself bring the daemon back. It must not need the renderer.
+        harness.rpc("gateway.stop")
+        runtime = harness.data / "runtime.json"
+        wait_until(lambda: not runtime.exists())
+        process = subprocess.Popen([str(desktop), "--background"], env=environment,
+                                   stdout=desktop_log, stderr=subprocess.STDOUT)
+        wait_until(lambda: runtime.exists() or process.poll() is not None)
+        assert process.poll() is None, "Background desktop did not stay running"
+        assert not harness.rpc("gateway.status")["paused"]
         # Windows PowerShell 5 reads UTF-8 source correctly only with a BOM.
         native_script = record / "native-ui.ps1"
         native_script.write_text((e2e.ROOT / "tests/fixtures/windows-desktop.ps1").read_text(encoding="utf-8"), encoding="utf-8-sig")
@@ -58,7 +71,7 @@ def main():
         # Only these fixed assertions enter public logs. The UI dump/log is private.
         lines = (record / "native-ui.log").read_text(encoding="utf-8", errors="replace").splitlines()
         phases = [line.strip() for line in lines if line.strip() in {"NATIVE_STEP " + step
-                  for step in ["window", "provider", "navigation", "http-probe", "background", "tray-reopen"]}]
+                  for step in ["lazy-start", "window", "provider", "navigation", "http-probe", "background", "tray-reopen"]}]
         known_controls = {"统一入口", "创建统一入口", "取消", "MCP 服务", "Windows API 验收 详情", "运行探测",
                           "确认并运行一次", "关闭", "后台运行", "暂停共享", "恢复共享"}
         actions = [line.removeprefix("NATIVE_ACTION ") for line in lines
@@ -88,9 +101,9 @@ def main():
         assert not harness.rpc("gateway.status")["paused"]
         assert process.poll() is None, "Native desktop exited during close-to-tray test"
         report["conclusion"] = "PASS"
-        report["checks"] = ["installed native window", "navigation and modal cancellation", "HTTP probe exactly once",
+        report["checks"] = ["background without WebView", "concurrent first open", "navigation and modal cancellation", "HTTP probe exactly once",
                             "pause/resume through native RPC", "close-to-tray", "single-instance reopen"]
-        print("PASS Windows installed native window, modal, HTTP probe, background controls and tray reopen", flush=True)
+        print("PASS Windows lazy window, modal, HTTP probe, background controls and tray reopen", flush=True)
     except Exception:
         traceback.print_exc()
     finally:
@@ -100,7 +113,7 @@ def main():
         if desktop_log:
             desktop_log.close()
         harness.close(False)
-        uninstaller = next(directory.glob("uninstall*.exe"), None)
+        uninstaller = next(directory.glob("uninstall*.exe"), None) if args.installer else None
         if uninstaller:
             subprocess.run([str(uninstaller), "/S"], env=harness.environment, capture_output=True, timeout=120)
         e2e.BINARY = original_binary

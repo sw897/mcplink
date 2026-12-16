@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open } from "./desktop";
 import { Loader2 } from "lucide-react";
 import { Agent, agentLabel, rpc } from "./contracts";
 import { Modal } from "./Modal";

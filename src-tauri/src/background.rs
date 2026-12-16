@@ -21,6 +21,7 @@ struct Background {
     keep: MenuItem<tauri::Wry>,
     state: AtomicU8,
     action: tokio::sync::Mutex<()>,
+    opening: AtomicBool,
     quitting: AtomicBool,
     allow_exit: AtomicBool,
     monitor: Mutex<Option<Monitor>>,
@@ -79,16 +80,63 @@ pub fn show(app: &AppHandle) {
     if is_quitting(app) {
         return;
     }
+    if let Some(window) = app.get_webview_window("main") {
+        focus_main(app, &window);
+        return;
+    }
+    // A tray click and a second launch can arrive during the same WebView startup.
+    // Windows must build outside the synchronous window/menu event handler.
+    let Some(state) = app.try_state::<Background>() else {
+        return;
+    };
+    if state.opening.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = create_main(&app);
+        app.state::<Background>()
+            .opening
+            .store(false, Ordering::SeqCst);
+        while_running(&app, move |app| match result {
+            Ok(window) => focus_main(app, &window),
+            Err(error) => {
+                use tauri_plugin_dialog::DialogExt;
+                app.dialog()
+                    .message(format!("无法打开主窗口，请从托盘重试：{error}"))
+                    .show(|_| {});
+            }
+        });
+    });
+}
+
+fn create_main(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
+    if let Some(window) = app.get_webview_window("main") {
+        return Ok(window);
+    }
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == "main")
+        .ok_or("未找到主窗口配置")?;
+    tauri::WebviewWindowBuilder::from_config(app, config)
+        .and_then(|builder| builder.build())
+        .map_err(|error| error.to_string())
+}
+
+fn focus_main(app: &AppHandle, window: &tauri::WebviewWindow) {
     #[cfg(target_os = "macos")]
     {
         let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
         let _ = app.show();
     }
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
-    }
+    #[cfg(windows)]
+    let _ = app;
+    let _ = window.show();
+    let _ = window.unminimize();
+    let _ = window.set_focus();
 }
 pub fn popup(app: &AppHandle, window: &tauri::WebviewWindow) -> Result<(), String> {
     if is_quitting(app) {
@@ -480,6 +528,7 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         keep,
         state: AtomicU8::new(0),
         action: tokio::sync::Mutex::new(()),
+        opening: AtomicBool::new(false),
         quitting: AtomicBool::new(false),
         allow_exit: AtomicBool::new(false),
         monitor: Mutex::new(None),

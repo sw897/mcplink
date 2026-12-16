@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open } from "./desktop";
 import { Copy, FolderOpen, Loader2 } from "lucide-react";
 import { Connection, Json, Tool, rpc } from "./contracts";
 import { Modal } from "./Modal";

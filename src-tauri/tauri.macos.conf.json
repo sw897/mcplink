@@ -8,6 +8,7 @@
         "minWidth": 940,
         "minHeight": 620,
         "backgroundColor": "#f8f9f7",
+        "create": false,
         "visible": false
       }
     ]
