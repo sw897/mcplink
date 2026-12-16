@@ -944,7 +944,7 @@ function App() {
                           <h2>{entry.title}</h2>
                           <p>
                             {entry.members!.length} 项托管服务 · 配置名称
-                            mcplink
+                            mcplink{entry.dynamicTools && " · 动态工具发现"}
                           </p>
                         </div>
                       </div>

@@ -9,7 +9,7 @@ A desktop and CLI tool that turns MCP servers or HTTP APIs into one Agent MCP en
 
 免费、MIT 开源，全本机管理功能，无需注册账号。上游服务仍保留各自的认证与访问要求。当前公开发布为 **[0.4.0 预览版](https://github.com/sw897/mcplink/releases/tag/v0.4.0)**。
 
-[下载](#install-and-build) · [快速上手](#quick-start) · [HTTP API 转 MCP](#http-api-to-mcp) · [CLI 指南](docs/agent-cli.md) · [项目文档](docs/README.md)
+[下载](#install-and-build) · [快速上手](#quick-start) · [动态工具发现](#dynamic-tool-discovery) · [HTTP API 转 MCP](#http-api-to-mcp) · [CLI 指南](docs/agent-cli.md) · [项目文档](docs/README.md)
 
 <a id="core-capabilities"></a>
 
@@ -18,6 +18,7 @@ A desktop and CLI tool that turns MCP servers or HTTP APIs into one Agent MCP en
 | 能力 | 使用方式 |
 | --- | --- |
 | 统一 MCP 接入 | 每个 Agent 配置一个 `mcplink` 入口，使用所选服务的工具、资源和提示词。支持命名空间、每入口工具范围、分页和清单刷新通知。 |
+| [动态工具发现](#dynamic-tool-discovery)（源码版） | 统一入口只列出 4 个工具。Agent 按需搜索业务工具、查看参数并调用，新增服务无需扩充初始工具清单。 |
 | MCP 转 CLI | 把 MCP 转为可在终端、脚本和自动化里直接调用的命令，提供给不支持 MCP 接入的 Agent。支持 JSON stdin、Schema 校验、结构化结果和契约检查，并共享认证。 |
 | HTTP API 转 MCP | 用声明式工具参数和 HTTP 请求/结果映射注册 Webservice，经同一个 MCP 入口和 CLI 使用，不必另写 MCP Server。 |
 
@@ -61,12 +62,33 @@ macOS 预览包为 **ad-hoc 签名、未公证**，Windows 包 **未签名**。�
 1. 安装并打开 mcplink，或使用管理 CLI。
 2. 导入已有服务，添加本地 STDIO 命令、远程 MCP 地址，或注册 HTTP API 定义。
 3. 提供所需认证并查看工具。对 HTTP API，「查看工具」只读本地定义，不访问上游；「运行探测」须单独确认后才发出真实请求，可能产生费用或副作用。也可通过工具 CLI 明确调用一次。
-4. 创建统一入口，选择服务和工具范围，再接到目标 Agent。核对并应用配置预览。
+4. 创建统一入口，选择服务和工具范围。使用源码构建时，可勾选[动态工具发现](#dynamic-tool-discovery)。将入口接到目标 Agent，核对并应用配置预览。
 5. 重新加载 Agent 的 MCP 配置，实际调用一次工具以确认可用。
 
 入口工具范围和工具 CLI 都可按搜索结果批量选择或取消，并保留搜索范围之外的选择；「清空全部选择」单独作用于全部工具。
 
 之后在 mcplink 中调整服务选择，不必更换 Agent 侧的入口。支持实时刷新的客户端会收到清单变更通知，其他客户端需要重载 MCP。也可使用「通知 Agent 刷新」或 `mcplink gateway refresh ENTRY_ID`。
+
+<a id="dynamic-tool-discovery"></a>
+
+## 动态工具发现
+
+**当前源码支持，已发布的 0.4.0 预览包尚未包含此功能。** 默认使用完整工具清单。在「创建统一入口」或「编辑统一入口」中勾选「动态工具发现」，保存后让 Agent 刷新 MCP。取消勾选即可恢复完整清单。
+
+开启后，统一入口的 `tools/list` 只返回以下 4 个工具，无需预先加载所有业务工具的参数定义。未选择服务或所有成员的工具范围均设为空时，入口返回空清单。
+
+| 工具 | Agent 如何使用 |
+| --- | --- |
+| `list_services` | 查看已选服务及其标识，无需访问上游。 |
+| `search_tools` | 按关键词搜索工具摘要，也可限定到一个服务。 |
+| `describe_tool` | 查看单个工具的参数结构，取得调用所需的 `contract`。 |
+| `call_tool` | 提交工具全名、`contract` 和参数。mcplink 核对权限与参数后再调用。 |
+
+**新增服务时**，先在 mcplink 中添加服务并完成认证，再编辑原统一入口，勾选该服务并保存。无需给 Agent 另配入口。若同一服务还保留了独立入口，Agent 会额外看到该入口的工具。
+
+**审批时**，请核对 `call_tool` 的目标工具和实际参数，避免对它一律自动批准。需要按工具名分别审批的客户端可保留完整清单。两种模式都遵守服务和入口的工具范围，资源、提示词及工具 CLI 的用法不变。
+
+动态发现缩小的是初始工具清单。实际上下文用量取决于客户端的加载方式、搜索结果和调用返回内容。CLI 配置与分页参数见[动态工具发现指南](docs/agent-cli.md#动态工具发现)。
 
 <a id="supported-agents"></a>
 

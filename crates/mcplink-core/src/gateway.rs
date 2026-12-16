@@ -1,4 +1,5 @@
 //! Aggregate views reference managed connections; they never own upstream credentials.
+mod dynamic;
 use crate::{
     Engine,
     catalog::{CatalogKind, CollectedCatalog},
@@ -108,10 +109,15 @@ fn catalog_page(snapshot: &CatalogSnapshot, field: &str, offset: usize) -> Resul
     Ok(result)
 }
 
-pub fn description() -> Value {
+pub fn description(dynamic_tools: bool) -> Value {
+    let instructions = if dynamic_tools {
+        "Use list_services or search_tools to find tools. Use describe_tool for the exact input schema and contract, then call_tool with that contract. Confirm the specific action and arguments before any side effect."
+    } else {
+        "Tools, resources and prompts are namespaced by managed service. List-change notifications are sent when the entry or its upstream catalogs change. Clients without live refresh must reload MCP."
+    };
     json!({"protocolVersion":"2025-11-25", "capabilities":{"tools":{},"resources":{},"prompts":{}},
         "serverInfo":{"name":"mcplink","version":env!("CARGO_PKG_VERSION")},
-        "instructions":"Tools, resources and prompts are namespaced by managed service. List-change notifications are sent when the entry or its upstream catalogs change. Clients without live refresh must reload MCP."})
+        "instructions":instructions})
 }
 
 /// Cheap scoped fingerprints: no upstream discovery, Vault access or business calls.
@@ -146,7 +152,7 @@ pub fn save(engine: &Engine, p: &Value) -> Result<Value> {
     ensure!(
         p.as_object().is_some_and(|m| m.keys().all(|k| matches!(
             k.as_str(),
-            "id" | "editVersion" | "title" | "connectionIds" | "toolSelections"
+            "id" | "editVersion" | "title" | "connectionIds" | "toolSelections" | "dynamicTools"
         ))),
         "统一入口包含未知字段"
     );
@@ -163,6 +169,11 @@ pub fn save(engine: &Engine, p: &Value) -> Result<Value> {
             "入口已更新，请重新打开服务选择"
         );
     }
+    let dynamic_tools = p
+        .get("dynamicTools")
+        .map(|value| value.as_bool().context("动态工具发现必须为布尔值"))
+        .transpose()?
+        .unwrap_or_else(|| previous.as_ref().is_some_and(|entry| entry.dynamic_tools));
     let ids = p
         .get("connectionIds")
         .and_then(Value::as_array)
@@ -264,6 +275,7 @@ pub fn save(engine: &Engine, p: &Value) -> Result<Value> {
     );
     if let Some(mut entry) = previous.clone()
         && entry.members.as_ref() == Some(&members)
+        && entry.dynamic_tools == dynamic_tools
     {
         if entry.title != title {
             entry.title = title.into();
@@ -292,9 +304,11 @@ pub fn save(engine: &Engine, p: &Value) -> Result<Value> {
         tool_count: None,
         last_error: None,
         members: None,
+        dynamic_tools,
     });
     entry.title = title.into();
     entry.members = Some(members);
+    entry.dynamic_tools = dynamic_tools;
     entry.tool_count = None;
     entry.checked_at = None;
     entry.status = if entry.active {
@@ -732,6 +746,15 @@ pub fn request(
     entry: &Connection,
     request: Value,
 ) -> Pin<Box<dyn Future<Output = Result<Value>> + Send + '_>> {
+    // The management CLI and generated commands keep their original, pinned contracts.
+    if entry.dynamic_tools
+        && matches!(
+            request["method"].as_str(),
+            Some("tools/list" | "tools/call")
+        )
+    {
+        return Box::pin(dynamic::request(engine, entry, request));
+    }
     let expected = DispatchExpectation {
         revision: request
             .pointer("/params/_meta/mcplink/expectedUpstreamRevision")

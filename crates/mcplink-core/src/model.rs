@@ -326,6 +326,8 @@ pub struct Connection {
     pub last_error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub members: Option<Vec<GatewayMember>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dynamic_tools: bool,
 }
 
 fn is_zero(value: &u64) -> bool {

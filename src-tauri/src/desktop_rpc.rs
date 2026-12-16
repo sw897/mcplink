@@ -48,6 +48,7 @@ pub fn validate(method: &str, params: &Value) -> Result<(), String> {
             "title",
             "connectionIds",
             "toolSelections",
+            "dynamicTools",
         ],
         "httpApi.import" => &["source", "serverUrl", "operations", "toolNames"],
         "oauth.configure" => &["id", "settings"],

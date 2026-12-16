@@ -187,6 +187,7 @@ export function GatewayDialog({
   onDone: (entry: Connection) => Promise<void>;
 }) {
   const [title, setTitle] = useState(connection?.title || "mcplink");
+  const [dynamicTools, setDynamicTools] = useState(connection?.dynamicTools ?? false);
   const [selected, setSelected] = useState(
     connection?.members?.map((m) => m.connectionId) || [],
   );
@@ -215,6 +216,7 @@ export function GatewayDialog({
         id: connection?.id,
         editVersion: connection?.editVersion,
         title,
+        dynamicTools,
         connectionIds: selected,
         toolSelections: Object.fromEntries(
           selected.map((id) => [id, selections[id] ?? null]),
@@ -247,6 +249,23 @@ export function GatewayDialog({
           Agent 中的配置名称为
           mcplink。每个入口可以选择不同的服务，账号授权与单服务入口、CLI 共用。
         </p>
+        <label className="target">
+          <input
+            type="checkbox"
+            checked={dynamicTools}
+            disabled={pending}
+            onChange={(event) => setDynamicTools(event.target.checked)}
+          />
+          <div>
+            <strong>动态工具发现</strong>
+            <small>只向 Agent 提供 4 个工具，按需搜索服务、查看参数并执行。管理和 CLI 仍使用完整清单。</small>
+          </div>
+        </label>
+        {dynamicTools && (
+          <p className="field-help">
+            原工具名将从 MCP 清单中移除。业务调用共用 call_tool，审批时请核对目标工具和参数，避免一律自动批准。
+          </p>
+        )}
         <h3 className="section-label">
           提供给 Agent 的服务 · 已选 {selected.length} 项
         </h3>

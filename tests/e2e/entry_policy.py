@@ -11,6 +11,68 @@ from run import BINARY
 
 
 class EntryPolicy(ToolCalls):
+    def dynamic_view(self, upstream):
+        entry = self.cli("gateway", "save", "--stdin", value={
+            "connectionIds": [upstream], "dynamicTools": True,
+            "toolSelections": {upstream: ["read_document"]},
+        })
+        key = entry["members"][0]["namespace"]
+        name = key + "__read_document"
+        hidden = key + "__search_documents"
+        bridge = self.bridge(entry["id"], "dynamic")
+
+        def invoke(tool, **args):
+            return bridge.call("tools/call", {"name": tool, "arguments": args})
+
+        def read(tool, **args):
+            return json.loads(invoke(tool, **args)["result"]["content"][0]["text"])
+
+        def edit(previous, **fields):
+            return self.cli("gateway", "save", "--stdin", value={
+                "id": previous["id"], "editVersion": previous["editVersion"],
+                "connectionIds": [upstream], **fields,
+            })
+
+        before = self.stats()["calls"]
+        surface = bridge.call("tools/list")["result"]["tools"]
+        assert [t["name"] for t in surface] == ["list_services", "search_tools", "describe_tool", "call_tool"]
+        assert surface[-1]["annotations"]["readOnlyHint"] is False
+        assert name not in json.dumps(surface)
+        assert read("list_services")["services"][0]["service"] == key
+        results = read("search_tools", query="READ document", service=key)
+        assert results["total"] == 1 and results["tools"][0]["name"] == name
+        assert "inputSchema" not in results["tools"][0]
+        assert read("search_tools", query="search_documents")["total"] == 0
+        assert "error" in invoke("search_tools", service="unknown")
+        assert "error" in invoke("search_tools", limit=21)
+        assert "error" in invoke("describe_tool", name=hidden)
+        assert "error" in invoke(name, id="weekly-fixture")
+        detail = read("describe_tool", name=name)
+        assert detail["tool"]["inputSchema"]["type"] == "object"
+        args = {"name": name, "contract": detail["contract"], "arguments": {"id": "weekly-fixture"}}
+        for changed in [{"name": hidden}, {"contract": "0" * 64}, {"arguments": {}}, {"unknown": True}]:
+            assert "error" in invoke("call_tool", **(args | changed))
+        assert self.stats()["calls"] == before
+        assert "result" in invoke("call_tool", **args)
+        assert self.stats()["calls"] == before + 1
+        assert bridge.call("resources/list")["result"]["resources"]
+        assert [t["name"] for t in self.cli("connections", "tools", entry["id"])["tools"]] == [name]
+        self.passed("four dynamic MCP tools preserve policy, validate contracts and arguments, and keep CLI discovery intact")
+
+        broad = edit(entry, toolSelections={upstream: None})
+        assert broad["dynamicTools"] and "error" in invoke("call_tool", **args)
+        first = read("search_tools", limit=1)
+        second = read("search_tools", limit=1, offset=first["nextOffset"])
+        assert first["total"] == 2 and first["tools"] != second["tools"] and second["nextOffset"] is None
+        classic = edit(broad, dynamicTools=False)
+        assert len(bridge.call("tools/list")["result"]["tools"]) == 2
+        assert "error" in invoke("call_tool", **args)
+        edit(classic, dynamicTools=True, toolSelections={upstream: []})
+        assert bridge.call("tools/list")["result"]["tools"] == []
+        assert "error" in invoke("call_tool", **args)
+        self.cli("gateway", "save", "--stdin", value={"connectionIds": [upstream], "dynamicTools": "true"}, exit_status=1)
+        self.passed("dynamic discovery pages summaries, invalidates stale calls and supports switching back to native tools")
+
     def run(self):
         upstream = self.save("shared_account", url=self.url)
         login = self.cli("credentials", "login", upstream)
@@ -54,6 +116,7 @@ class EntryPolicy(ToolCalls):
         for selections in [{"missing": []}, {upstream: ["read_document", "read_document"]}, {upstream: "read_document"}, {upstream: [""]}, {upstream: ["bad\nname"]}]:
             self.cli("gateway", "save", "--stdin", value={"connectionIds": [upstream], "toolSelections": selections}, exit_status=1)
         self.passed("invalid, duplicate and unselected-member policies fail closed")
+        self.dynamic_view(upstream)
 
         definition = self.cli("connections", "show", upstream)["definition"]
         definition["includeTools"] = ["read_document"]

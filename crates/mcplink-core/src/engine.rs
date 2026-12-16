@@ -382,6 +382,7 @@ impl Engine {
         let id = uuid::Uuid::new_v4().to_string();
         let mut connection = Connection {
             members: None,
+            dynamic_tools: false,
             id: id.clone(),
             name: name.into(),
             title: name.into(),
@@ -642,6 +643,7 @@ impl Engine {
         config::validate(&definition)?;
         let mut connection = existing.unwrap_or_else(|| Connection {
             members: None,
+            dynamic_tools: false,
             id: uuid::Uuid::new_v4().to_string(),
             name: name.into(),
             title: name.into(),
@@ -1883,7 +1885,7 @@ impl Engine {
                     if !connection.active {
                         bail!("统一入口已停用");
                     }
-                    return Ok(crate::gateway::description());
+                    return Ok(crate::gateway::description(connection.dynamic_tools));
                 }
                 let definition = self.definition(&connection)?;
                 if definition.http_api.is_some() {

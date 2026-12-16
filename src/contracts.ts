@@ -73,6 +73,7 @@ export type Connection = {
   lastError?: string;
   detected?: boolean;
   sourceId?: string;
+  dynamicTools?: boolean;
   members?: {
     connectionId: string;
     namespace: string;

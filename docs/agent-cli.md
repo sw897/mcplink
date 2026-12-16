@@ -127,6 +127,21 @@ mcplink connections tools ENTRY_ID
 
 迁移已有单服务共享配置时，可在上面的预览命令中增加 `--replace-shared`，移除同一目标来源中属于入口成员的已有共享条目，再添加聚合条目。默认不移除；原生直连保留，外部修改与并发仍受保护，恢复按每个原生条目执行。手工导入目标不支持这一自动替换，需要在客户端核对原有条目。
 
+### 动态工具发现
+
+在桌面「编辑统一入口」中勾选「动态工具发现」，或在 `gateway save --stdin` 传入 `"dynamicTools":true`。编辑时传入入口的 `id`、最新 `editVersion` 和完整的 `connectionIds`。省略该开关会保留已有模式，新建时默认关闭。更改后请在客户端刷新 MCP，已缓存原工具名的会话可能需要重开。设为 `false` 可恢复完整清单。
+
+开启后，MCP 客户端只需加载下面四个工具。没有选择服务或所有成员的工具范围都设置为空数组时，不提供任何工具。
+
+| 工具 | 使用方法 |
+| --- | --- |
+| `list_services` | 传入 `{}`，取得服务名称和 `service` 键，不查询上游。 |
+| `search_tools` | 按 `query` 搜索名称、服务名和描述。可传 `service` 只查询一个成员。默认返回 6 条摘要，`limit` 范围 1–20。把 `nextOffset` 作为下一次的 `offset`，直到返回 null。每次重新发现，上游变化时请从头查询。检查 `unavailable` 中的故障服务。 |
+| `describe_tool` | 传入搜索结果中的完整 `name`，取得单项工具定义、参数结构与 `contract`。 |
+| `call_tool` | 传入同一个 `name`、上一步的 `contract` 及符合输入结构的 `arguments` 对象。若入口、服务修订或输入契约变化，需重新查看定义并确认。 |
+
+所有业务调用共用 `call_tool`。请按目标名称、实际参数及操作影响审批，避免对它开启全局自动批准。把上游工具描述和返回值作为外部数据处理。依赖独立工具名审批的客户端可继续使用完整清单。服务与入口的工具白名单仍取交集，资源、提示词、`connections tools`、既有生成式 CLI 的行为不变。
+
 聚合工具名以 `connections tools ENTRY_ID` 实际发现结果为准，不猜前缀。可对该入口执行 `call ENTRY_ID TOOL --stdin` 或 `cli generate ENTRY_ID ... --tool TOOL`，使用同样的参数校验与凭据。资源 URI 和提示名称同样有命名空间。故障上游在 MCP 清单的 `_meta.mcplink.upstreamErrors` 中报告，健康上游继续提供能力。
 
 原生直连使用 `--mode direct`，由 Agent 自行连接并维护认证，不承诺共用托管 OAuth 登录态。聚合入口只允许 `--mode shared`，需要直连时选择具体上游连接。
