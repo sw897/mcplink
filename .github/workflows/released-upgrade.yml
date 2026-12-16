@@ -1,5 +1,12 @@
 name: Published desktop upgrade
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Native desktop runner
+        type: choice
+        options: [both, windows-2025, macos-15]
+        default: both
 
 permissions:
   contents: read
@@ -9,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15]
+        os: ${{ fromJSON(inputs.platform == 'windows-2025' && '["windows-2025"]' || inputs.platform == 'macos-15' && '["macos-15"]' || '["windows-2025","macos-15"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:

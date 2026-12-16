@@ -202,13 +202,13 @@ if ($Phase -in @('Upgrade','Current')) {
     Click-Button '软件更新'
     $version = if ($Phase -eq 'Upgrade') { 'v0.3.3' } else { 'v0.4.0' }
     Wait-Text $version
-    $condition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox)
+    $previewCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox)
     Write-Output 'NATIVE_STEP preview'
     Wait-Text '包含预览版'
     $toggle = Wait-Until {
         $root = Content-Root
         if (-not $root) { return $null }
-        $boxes = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
+        $boxes = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $previewCondition)
         foreach ($box in $boxes) {
             if ($box.Current.Name.Trim() -eq '包含预览版') { return $box }
         }
