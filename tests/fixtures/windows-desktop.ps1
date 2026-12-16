@@ -118,7 +118,7 @@ function Content-Root {
 trap {
     Window-State
     Write-Output ('NATIVE_VISIBLE ' + [McplinkWindow]::IsWindowVisible($script:handle))
-    Write-Output ('NATIVE_ERROR ' + $_.Exception.GetType().Name)
+    Write-Output ('NATIVE_ERROR ' + $_.Exception.GetType().Name + ' at ' + $_.InvocationInfo.ScriptLineNumber)
     exit 1
 }
 function Wait-Until([scriptblock]$Condition, [string]$Description) {
@@ -203,8 +203,17 @@ if ($Phase -in @('Upgrade','Current')) {
     $version = if ($Phase -eq 'Upgrade') { 'v0.3.3' } else { 'v0.4.0' }
     Wait-Text $version
     $condition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox)
-    $toggle = (Content-Root).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
-    if (-not $toggle -or $toggle.Current.Name -ne '包含预览版') { throw 'Missing preview toggle' }
+    Write-Output 'NATIVE_STEP preview'
+    Wait-Text '包含预览版'
+    $toggle = Wait-Until {
+        $root = Content-Root
+        if (-not $root) { return $null }
+        $boxes = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
+        foreach ($box in $boxes) {
+            if ($box.Current.Name.Trim() -eq '包含预览版') { return $box }
+        }
+        if ($boxes.Count -eq 1 -and -not $boxes[0].Current.IsOffscreen) { return $boxes[0] }
+    } 'preview checkbox'
     $pattern = $toggle.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
     if ($pattern.Current.ToggleState -eq 'Off') { $pattern.Toggle() }
     Wait-Until { $pattern.Current.ToggleState -eq 'On' } 'preview' | Out-Null
@@ -215,9 +224,11 @@ if ($Phase -in @('Upgrade','Current')) {
     }
     Wait-Text '发现新版本 v0.4.0'
     Click-Button '下载更新包'
+    Write-Output 'NATIVE_STEP download'
     Wait-Text '更新包已通过签名、版本和 SHA-256 校验'
     Click-Button '安装并重新启动'
     Wait-Text '确认升级至 v0.4.0'
+    Write-Output 'NATIVE_STEP cli-discovery'
     Wait-Text $Standalone
     Click-Button '确认安装并重启'
     exit 0

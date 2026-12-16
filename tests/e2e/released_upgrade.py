@@ -187,7 +187,11 @@ if __name__ == "__main__":
         run(args.record.resolve())
     except Exception as exc:
         import traceback
-        print("FAILED", type(exc).__name__, "line", traceback.extract_tb(exc.__traceback__)[-1].lineno)
+        frames = traceback.extract_tb(exc.__traceback__)
+        print("FAILED", type(exc).__name__, [(frame.name, frame.lineno) for frame in frames])
+        for word in ("钥匙串", "凭据库", "确认", "认证", "授权", "Keychain", "Forbidden", "网络"):
+            if word in str(exc):
+                print("CHECK", word)
         if args.record.is_dir():
             (args.record / "failure.log").write_text(traceback.format_exc(), encoding="utf-8")
         sys.exit(1)
