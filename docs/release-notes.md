@@ -20,9 +20,9 @@ Updated `cookie` to 0.18.3 and `serde_json` to 1.0.157 to address four vulnerabi
 
 In 0.3.3, include previews in Software updates, check for updates and download 0.4.0. Close active MCP connections and review the standalone CLI paths before confirming installation. Reload Agent entries afterwards. Data semantics **5** and management API **24** are unchanged.
 
-**macOS** 使用本机固定钥匙串助手的用户请沿用原证书的本机签名部署。公开预览包使用 ad-hoc 签名，无法满足固定助手的证书要求。不同构建的钥匙串授权可能需要重新确认。
+**macOS 0.3.3 → 0.4.0** 公开预览包使用 ad-hoc 签名。需要持续使用已保存凭据的用户请暂缓升级。实测中，旧桌面可能因钥匙串拒绝访问而无法停止后台。此时可用原版 CLI 执行 `mcplink gateway stop`，再回到更新面板重试。即使安装完成、配置和钥匙串条目仍在，新版后台也可能无法访问原凭据，导致 MCP 服务不可用。请勿删除原数据或放宽钥匙串权限。使用固定助手时请沿用匹配证书的本机签名部署。
 
-**macOS** installations with a pinned Keychain helper require local deployment with the matching certificate. The public ad-hoc build cannot satisfy this check. Keychain access may need to be authorized again across builds.
+**macOS 0.3.3 → 0.4.0** If you depend on saved credentials, defer this ad-hoc preview update. When Keychain access prevents the old desktop from stopping the backend, run `mcplink gateway stop` with the original CLI and retry in Software updates. Even after installation, the new backend may be unable to access existing Keychain items, leaving MCP unavailable. Keep the data and Keychain permissions intact. Pinned helpers require a local build signed with the matching certificate.
 
 预览构建支持 macOS Apple Silicon 和 Windows x64。macOS 预览包使用临时签名，未经公证。Windows 预览包未签名。平台清单记录源码提交和签名状态。下载后按平台 SHA-256 校验值核对。
 

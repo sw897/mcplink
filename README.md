@@ -42,9 +42,9 @@ flowchart LR
 | Windows x64 | 运行 NSIS 安装包；也可使用独立 CLI ZIP。 |
 | 独立 CLI | 使用对应平台的 CLI 归档；或在源码目录运行 `cargo install --path crates/mcplink-core --locked`，并把 Cargo 的可执行目录加入 PATH。 |
 
-将应用与 CLI 保留在固定路径。桌面提供「软件更新」：按需从 GitHub Releases 检查、下载签名更新包，确认后安装并重启后台，自动同步可识别的独立 CLI。其余 CLI 需手动更新。从 0.3.3 更新至 0.4.0 时，请勾选「包含预览版」。操作与边界见[软件更新 / Software updates](docs/updates.md)。
+将应用与 CLI 保留在固定路径。桌面提供「软件更新」：按需从 GitHub Releases 检查、下载签名更新包，确认后安装并重启后台，自动同步可识别的独立 CLI。其余 CLI 需手动更新。从 0.3.3 更新至 0.4.0 时，请勾选「包含预览版」。**依赖已保存凭据的 macOS 用户请暂缓升级**，新版可能无法读取原钥匙串条目。操作与边界见[软件更新 / Software updates](docs/updates.md)。
 
-The desktop includes on-demand GitHub Release updates with signed packages, explicit install confirmation and synchronization of recognized standalone CLIs. Include previews to update from 0.3.3 to 0.4.0.
+The desktop includes on-demand GitHub Release updates with signed packages, explicit install confirmation and synchronization of recognized standalone CLIs. Include previews to update from 0.3.3 to 0.4.0. On macOS, defer this update if you rely on saved credentials. The new build may lose access to existing Keychain items.
 
 当前源码的 management API 为 24，使用经过双向认证的本机加密会话，数据语义版本沿用 5。升级前请用旧版本退出后台，再一起升级桌面、CLI 和 Bridge。原生配置指向独立 CLI 时，也需要更新该 CLI。
 

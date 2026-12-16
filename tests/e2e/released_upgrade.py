@@ -226,11 +226,18 @@ def run(record):
             assert bg.poll() is None
             print("PASS background desktop and first window", flush=True)
             if not WINDOWS and not runtime.exists():
-                check = sp.run([standalone, "--no-auth-ui", "gateway", "status"], env=h.environment,
-                               capture_output=True, timeout=45)
-                for word in ("凭据库", "访问未获允许", "授权", "后台", "钥匙串"):
-                    if word.encode() in check.stderr + check.stdout:
-                        print("CHECK", word, flush=True)
+                # A failed status request only reports a generic startup timeout.
+                # Stop the test desktop's retry loop, then get the daemon's own error.
+                bg.terminate()
+                bg.wait(timeout=15)
+                try:
+                    check = sp.run([standalone, "--no-auth-ui", "daemon"], env=h.environment,
+                                   capture_output=True, timeout=15)
+                    for word in ("系统凭据库不可用或访问未获允许", "端口被占用", "签名", "授权", "后台", "钥匙串"):
+                        if word.encode() in check.stderr:
+                            print("CHECK", word, flush=True)
+                except sp.TimeoutExpired:
+                    print("CHECK direct daemon did not return a startup error", flush=True)
                 raise AssertionError("No automatic background daemon")
             assert backend_ok
             verify(h, sidecar, "0.4.0", ids, configs)
