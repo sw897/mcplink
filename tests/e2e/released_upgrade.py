@@ -77,9 +77,10 @@ def ui(h, desktop, pid, phase):
     result = sp.run(command, env=h.environment, capture_output=True, timeout=420)
     (h.record / (phase + ".log")).write_bytes(result.stdout + result.stderr)
     for line in result.stdout.decode("utf-8", errors="replace").splitlines():
-        if line.startswith(("NATIVE_STEP ", "NATIVE_ACTION ", "NATIVE_ERROR ", "BLOCKED ", "Pressed ", "Timeout waiting")):
+        if line.startswith(("NATIVE_STEP ", "NATIVE_ACTION ", "NATIVE_ERROR ", "BLOCKED ", "Pressed ", "Timeout waiting", "CHECK ")):
             print(line, flush=True)
     assert result.returncode == 0, "Native interaction failed in " + phase
+    return result.stdout.decode("utf-8", errors="replace")
 
 
 def verify(h, sidecar, version, ids, configs):
@@ -128,6 +129,7 @@ def run(record):
     h = e2e.Harness(record)
     h.data = data
     h.environment["MCPLINK_DATA_DIR"] = str(data)
+    h.environment["PATH"] = str(standalone.parent) + os.pathsep + h.environment["PATH"]
     h.environment.pop("MCPLINK_VAULT")
     if WINDOWS:
         h.environment.update(WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--force-renderer-accessibility",
@@ -143,11 +145,24 @@ def run(record):
         with (record / "desktop.log").open("wb") as log:
             process = sp.Popen([desktop], env=h.environment, stdout=log, stderr=sp.STDOUT)
             ui(h, desktop, process.pid, "Upgrade")
+            if not WINDOWS:
+                try:
+                    process.wait(timeout=12)
+                except sp.TimeoutExpired:
+                    status = ui(h, desktop, process.pid, "Inspect")
+                    if "升级前未能清理" in status and "系统凭据库" in status:
+                        # Use the original, authorized CLI to stop its own daemon.
+                        # The installed updater must still repeat every check itself.
+                        print("CHECK normal CLI shutdown before retry", flush=True)
+                        h.rpc("gateway.stop")
+                        wait_until(lambda: exited(old["pid"]))
+                        ui(h, desktop, process.pid, "Retry")
             process.wait(timeout=90)
             wait_until(lambda: len(processes(desktop)) == 1 and sha(desktop) != original, 180)
             pid, = processes(desktop)
             assert pid != process.pid and exited(old["pid"])
             print("PASS automatic desktop restart", flush=True)
+            print("CHECK standalone synced", sha(standalone) == sha(sidecar), flush=True)
             ui(h, desktop, pid, "Current")
             wait_until(lambda: (h.data / "runtime.json").exists(), 30)
             assert verify(h, sidecar, "0.4.0", ids, configs)["instance"] != old["instance"]

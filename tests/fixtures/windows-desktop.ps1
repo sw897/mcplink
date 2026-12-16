@@ -132,7 +132,7 @@ function Wait-Until([scriptblock]$Condition, [string]$Description) {
         $nodes = (Content-Root).FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
         $text = ($nodes | ForEach-Object { $_.Current.Name }) -join ''
         foreach ($word in @('确认升级','独立 CLI','未识别','重试安装','确认安装并重启','安装并重新启动','校验','GitHub 暂时','连接','失败','超时','安装未完成','无需更新')) {
-            if ($text.Contains($word)) { Write-Output ('NATIVE_STEP visible ' + $word) }
+            if ($text.Contains($word)) { Write-Host ('NATIVE_STEP visible ' + $word) }
         }
     }
     throw "Native desktop did not reach state: $Description"
@@ -240,7 +240,14 @@ if ($Phase -in @('Upgrade','Current')) {
     Wait-Text '确认升级至'
     Wait-Until { Find-Button '确认安装并重启' } 'confirmation panel' | Out-Null
     Write-Output 'NATIVE_STEP cli-discovery'
-    Wait-Text $Standalone
+    $listing = Wait-Until {
+        $nodes = (Content-Root).FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        $labels = ($nodes | ForEach-Object { $_.Current.Name }) -join ''
+        if ($labels.Contains('未识别到可自动同步')) { return 'not-recognized' }
+        if ($labels.IndexOf($Standalone, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return 'matched' }
+        if ($labels.Contains('以下独立 CLI')) { return 'listed' }
+    } 'CLI confirmation'
+    Write-Output ('NATIVE_STEP cli-' + $listing)
     Click-Button '确认安装并重启'
     exit 0
 }

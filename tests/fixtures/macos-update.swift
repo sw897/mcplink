@@ -52,6 +52,21 @@ if phase == "Reopen" {
     _ = wait("软件更新", role: "AXButton")
     exit(0)
 }
+if phase == "Inspect" {
+    let status = (read(app, "AXWindows") as? [AXUIElement] ?? []).flatMap { elements($0) }
+        .compactMap { read($0, "AXValue") as? String }.joined()
+    for text in ["升级前未能清理", "系统凭据库", "访问未获允许", "已变化", "固定助手", "未安装", "无法", "升级状态", "安装未完成", "安装任务异常", "正在清理", "校验失败", "不兼容", "等待", "退出", "连接", "未能", "恢复", "确认升级"] where status.contains(text) {
+        print("CHECK " + text)
+    }
+    exit(0)
+}
+if phase == "Retry" {
+    click("重试安装")
+    _ = wait("确认升级至")
+    _ = wait(args[3])
+    click("确认安装并重启")
+    exit(0)
+}
 click("软件更新")
 _ = wait("当前版本")
 _ = wait(phase == "Current" ? "0.4.0" : "0.3.3")
