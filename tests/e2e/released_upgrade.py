@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess as sp
 import sys
 import time
@@ -83,6 +84,32 @@ def ui(h, desktop, pid, phase):
     return result.stdout.decode("utf-8", errors="replace")
 
 
+def retained(h, ids, configs, after_upgrade=False):
+    assert all(p.read_bytes() == content for p, content in configs.items())
+    database = h.data / "mcplink.sqlite3"
+    with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True) as db:
+        assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        refs = {row[0]: json.loads(row[1])["definitionRef"]
+                for row in db.execute("SELECT id,document FROM connections WHERE id IN (?,?)", ids)}
+        assert set(refs) == set(ids)
+    if after_upgrade and not WINDOWS:
+        namespace = hashlib.sha256(str(h.data).encode()).hexdigest()[:20]
+        for key in [*refs.values(), "definition/runtime-auth-v1", "oauth/" + ids[1]]:
+            # Query metadata only for this run's synthetic accounts. Never request values.
+            result = sp.run(["security", "find-generic-password", "-s", "io.mcplink.credentials",
+                             "-a", namespace + "/" + key], stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+            assert result.returncode == 0, "Missing test Keychain record"
+    return refs
+
+
+def synced(standalone, sidecar):
+    # First startup moves the old file to a backup before renaming the verified copy.
+    try:
+        return sha(standalone) == sha(sidecar)
+    except (FileNotFoundError, PermissionError):
+        return False
+
+
 def verify(h, sidecar, version, ids, configs):
     assert sha(sidecar) == sha(e2e.BINARY)
     assert sp.check_output([e2e.BINARY, "--version"], env=h.environment, text=True).strip() == "mcplink " + version
@@ -142,6 +169,7 @@ def run(record):
             h.changes(ids[0], [source], mode="shared")
         configs = {p: p.read_bytes() for p in (h.home / ".codex/config.toml", h.home / ".hermes/config.yaml")}
         old = verify(h, sidecar, "0.3.3", ids, configs)
+        before = retained(h, ids, configs)
         with (record / "desktop.log").open("wb") as log:
             process = sp.Popen([desktop], env=h.environment, stdout=log, stderr=sp.STDOUT)
             ui(h, desktop, process.pid, "Upgrade")
@@ -162,10 +190,23 @@ def run(record):
             pid, = processes(desktop)
             assert pid != process.pid and exited(old["pid"])
             print("PASS automatic desktop restart", flush=True)
-            print("CHECK standalone synced", sha(standalone) == sha(sidecar), flush=True)
+            wait_until(lambda: synced(standalone, sidecar))
+            assert sp.check_output([standalone, "--version"], text=True).strip() == "mcplink 0.4.0"
+            print("PASS standalone CLI auto-synced", flush=True)
             ui(h, desktop, pid, "Current")
-            wait_until(lambda: (h.data / "runtime.json").exists(), 30)
-            assert verify(h, sidecar, "0.4.0", ids, configs)["instance"] != old["instance"]
+            print("PASS 0.4.0 desktop reports current", flush=True)
+            assert before == retained(h, ids, configs, after_upgrade=True)
+            print("PASS connection IDs, database, credential references and Agent files preserved", flush=True)
+            runtime = h.data / "runtime.json"
+            try:
+                wait_until(runtime.exists, 20)
+                assert verify(h, sidecar, "0.4.0", ids, configs)["instance"] != old["instance"]
+                backend_ok = True
+            except (AssertionError, sp.TimeoutExpired):
+                if WINDOWS:
+                    raise
+                backend_ok = False
+                print("CHECK macOS backend unavailable or not authorized", flush=True)
             assert processes(desktop) == [pid]
             if WINDOWS:
                 sp.run(["taskkill", "/PID", str(pid), "/F"], check=True, capture_output=True)
@@ -173,13 +214,25 @@ def run(record):
             else:
                 os.kill(pid, 15)
             wait_until(lambda: not processes(desktop))
-            h.rpc("gateway.stop")
-            runtime = h.data / "runtime.json"
-            wait_until(lambda: not runtime.exists())
+            if runtime.exists():
+                h.rpc("gateway.stop")
+                wait_until(lambda: not runtime.exists())
             bg = sp.Popen([desktop, "--background"], env=h.environment, stdout=log, stderr=sp.STDOUT)
-            wait_until(runtime.exists)
+            if WINDOWS:
+                wait_until(runtime.exists)
+            else:
+                time.sleep(3)
             ui(h, desktop, bg.pid, "Reopen")
             assert bg.poll() is None
+            print("PASS background desktop and first window", flush=True)
+            if not WINDOWS and not runtime.exists():
+                check = sp.run([standalone, "--no-auth-ui", "gateway", "status"], env=h.environment,
+                               capture_output=True, timeout=45)
+                for word in ("凭据库", "访问未获允许", "授权", "后台", "钥匙串"):
+                    if word.encode() in check.stderr + check.stdout:
+                        print("CHECK", word, flush=True)
+                raise AssertionError("No automatic background daemon")
+            assert backend_ok
             verify(h, sidecar, "0.4.0", ids, configs)
             bg.terminate()
             bg.wait(timeout=15)
