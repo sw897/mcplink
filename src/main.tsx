@@ -22,6 +22,7 @@ import {
   Server,
   Settings2,
   ShieldCheck,
+  Wrench,
   Unplug,
   Users,
   X,
@@ -54,6 +55,15 @@ import { HttpProbeDialog } from "./HttpProbeDialog";
 import { UpdateDialog } from "./UpdateDialog";
 import { importInstructions } from "./ImportConfigCard";
 import { Editor, CredentialDialog } from "./ConnectionEditor";
+import {
+  Diagnostics,
+  GatewayStats,
+  needsAttention,
+  Overview,
+  RoutePicker,
+  routeLabel,
+  ToolsPage,
+} from "./Workspace";
 import "./style.css";
 
 const toolKey = (connection: Connection) =>
@@ -61,10 +71,15 @@ const toolKey = (connection: Connection) =>
 function App() {
   const [appVersion, setAppVersion] = useState("");
   const [page, setPage] = useState<
-    "services" | "gateways" | "accounts" | "agents"
+    "services" | "gateways" | "accounts" | "agents" | "tools"
   >("services");
   const [data, setData] = useState<Snapshot>();
   const [desktop, setDesktop] = useState<DesktopStatus>();
+  const [toolSource, setToolSource] = useState<Connection>();
+  const openTools = (entry?: Connection) => {
+    setToolSource(entry);
+    setPage("tools");
+  };
   const [activeAgent, setActiveAgent] = useState<Agent>("codex");
   const [agentOnlyConfigured, setAgentOnlyConfigured] = useState(false);
   const [query, setQuery] = useState("");
@@ -74,12 +89,15 @@ function App() {
   );
   const [selected, setSelected] = useState<string[]>([]);
   const [dialog, setDialog] = useState<Dialog>();
+  const [checks, setChecks] = useState<
+    Record<string, { at: number; result: string }[]>
+  >({});
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
   const [failure, setFailure] = useState("");
   const [olderHistory, setOlderHistory] = useState<Operation[]>([]);
   const [historyEnd, setHistoryEnd] = useState(false);
-  const [checked, setChecked] = useState(0);
+
   const [refreshing, setRefreshing] = useState(false);
   const loadSequence = useRef(0);
   const [tools, setTools] = useState<Record<string, Tool[]>>({});
@@ -148,7 +166,6 @@ function App() {
         ),
       );
       setFailure("");
-      setChecked(Date.now());
     } catch (error) {
       if (sequence !== loadSequence.current) return;
       setFailure(error instanceof Error ? error.message : "无法读取本机配置");
@@ -226,21 +243,45 @@ function App() {
             targetAgent,
             binding,
           }
-        : { kind: "connect", connections, targetAgent, binding },
+        : !binding && connections.every((c) => !c.members)
+          ? { kind: "route", connections, targetAgent }
+          : { kind: "connect", connections, targetAgent, binding },
     );
   };
-  const probe = async (connection: Connection) => {
+  const probe = async (connection: Connection, afterSave = false) => {
     if (connection.detected) {
       setDialog({ kind: "adopt", intent: "probe", connections: [connection] });
       return;
     }
-    const recheck = connection.active && connection.authKind === "oauth"
-      && connection.status === "needs_auth" && connection.revision !== undefined;
+    const recheck =
+      connection.active &&
+      connection.authKind === "oauth" &&
+      connection.status === "needs_auth" &&
+      connection.revision !== undefined;
     const result = await action<ToolInventory>(
       recheck ? "重新核验授权" : "查看工具",
       recheck ? "connections.probe" : "connections.tools",
-      { id: connection.id, ...(recheck ? { expectedRevision: connection.revision } : {}) },
+      {
+        id: connection.id,
+        ...(recheck ? { expectedRevision: connection.revision } : {}),
+      },
     );
+    const outcome = !result
+      ? "未完成"
+      : result.connection.lastError
+        ? "存在异常"
+        : result.verification?.upstream === "not_checked"
+          ? "仅检查本地定义"
+          : result.connection.status === "ready"
+            ? `发现 ${result.tools?.length ?? 0} 个工具`
+            : "未通过";
+    setChecks((old) => ({
+      ...old,
+      [connection.id]: [
+        { at: Date.now() / 1000, result: outcome },
+        ...(old[connection.id] || []),
+      ].slice(0, 8),
+    }));
     if (result) {
       setTools((previous) => ({
         ...previous,
@@ -266,7 +307,10 @@ function App() {
       });
       // Keep a dismissal or another dialog opened while the request was pending.
       setDialog((current) =>
-        current === dialog
+        current === dialog ||
+        (afterSave &&
+          current?.kind === "detail" &&
+          current.connection.id === connection.id)
           ? { kind: "detail", connection: result.connection }
           : current,
       );
@@ -323,6 +367,7 @@ function App() {
         matches &&
         (filter === "all" ||
           filter === connection.transport ||
+          (filter === "attention" && needsAttention(connection)) ||
           (filter === "shared" &&
             presentBindings(connection).some(
               (binding) => binding.mode === "shared",
@@ -341,18 +386,16 @@ function App() {
     currentAgent?.supportsImport &&
     (currentAgent.management === "manual" || !currentAgent.installed);
   const currentSources = currentAgent ? sourcesFor(currentAgent.id) : [];
-  const currentBindings =
-    data?.bindings.filter(
-      (binding) => binding.agent === currentAgent?.id && !binding.missing,
-    ) || [];
+  const entries = data?.connections.filter((c) => c.members) || [];
+  const services = data?.connections.filter((c) => !c.members) || [];
+  const attachedEntries = entries.filter((c) =>
+    ownBindings(c).some((b) => b.agent === currentAgent?.id && !b.missing),
+  );
+  const configuredServices = services.filter((c) =>
+    presentBindings(c).some((b) => b.agent === currentAgent?.id),
+  );
   const currentServices =
-    data?.connections.filter(
-      (connection) =>
-        !agentOnlyConfigured ||
-        presentBindings(connection).some(
-          (binding) => binding.agent === currentAgent?.id,
-        ),
-    ) || [];
+    agentOnlyConfigured && !currentImportOnly ? configuredServices : services;
   const chooseAgent = (agent: Agent) => {
     setActiveAgent(agent);
     setAgentOnlyConfigured(false);
@@ -398,28 +441,17 @@ function App() {
         </button>
       );
     if (!isInstalled(agent)) return <span className="muted">未安装</span>;
-    const bindings = ownBindings(connection).filter(
+    const direct = ownBindings(connection).filter(
       (binding) => binding.agent === agent,
     );
+    const routes = viaGateways(connection).flatMap((entry) =>
+      ownBindings(entry)
+        .filter((binding) => binding.agent === agent && !binding.missing)
+        .map((binding) => ({ entry, binding })),
+    );
+    const route = routes.find(({ binding }) => binding.enabled) ?? routes[0];
+    const bindings = [...direct, ...routes.map((r) => r.binding)];
     if (!bindings.length) {
-      const entry = viaGateways(connection).find((entry) =>
-        ownBindings(entry).some(
-          (binding) => binding.agent === agent && !binding.missing,
-        ),
-      );
-      if (entry)
-        return (
-          <button
-            className="binding"
-            onClick={() => setDialog({ kind: "detail", connection: entry })}
-          >
-            <span>
-              <Check size={14} />
-              已配置
-            </span>
-            <small>经统一入口</small>
-          </button>
-        );
       const available = sourcesFor(agent);
       const missing = available.length === 0;
       const writable = available.some((source) => !source.readOnly);
@@ -443,7 +475,14 @@ function App() {
     return (
       <button
         className={`binding ${changed ? "changed" : ""} ${enabled ? "" : "disabled"}`}
-        onClick={() => setDialog({ kind: "detail", connection })}
+        onClick={() =>
+          setDialog({
+            kind: "detail",
+            connection: direct.length
+              ? connection
+              : (route?.entry ?? connection),
+          })
+        }
       >
         <span>
           {changed ? (
@@ -462,15 +501,21 @@ function App() {
               : "已停用"}
         </span>
         <small>
-          {bindings.some((binding) => binding.mode === "shared")
-            ? "共享账号"
-            : "直连"}
-          {bindings.length > 1 ? ` · ${bindings.length} 个位置` : ""}
+          {bindings.some((b) => b.external) && connection.members
+            ? "已识别 · 未关联"
+            : route && !direct.length
+              ? "经统一入口"
+              : routeLabel(bindings, entries)}
+          {direct.length > 1 ? ` · ${direct.length} 个位置` : ""}
         </small>
       </button>
     );
   };
 
+  useEffect(() => {
+    setNotice(undefined);
+    window.scrollTo(0, 0);
+  }, [page]);
   const toast = notice && (
     <div className={`toast ${notice.error ? "error" : ""}`} role="status">
       {notice.error ? <CircleHelp size={18} /> : <CheckCircle2 size={18} />}
@@ -497,9 +542,10 @@ function App() {
           {(
             [
               { id: "services", label: "MCP 服务", icon: Server },
+              { id: "agents", label: "AI 助手", icon: Users },
               { id: "gateways", label: "统一入口", icon: Link2 },
-              { id: "accounts", label: "账号", icon: KeyRound },
-              { id: "agents", label: "Agent", icon: Users },
+              { id: "tools", label: "工具中心", icon: Wrench },
+              { id: "accounts", label: "账号与授权", icon: KeyRound },
             ] as const
           ).map((item) => (
             <button
@@ -507,7 +553,9 @@ function App() {
               aria-label={item.label}
               className={page === item.id ? "active" : ""}
               onClick={() => {
+                if (page === "tools") void load();
                 setPage(item.id);
+                setToolSource(undefined);
                 setSelected([]);
               }}
             >
@@ -520,6 +568,7 @@ function App() {
           ))}
         </nav>
         <div className="sidebar-bottom">
+          <h2 className="settings-heading">设置与维护</h2>
           <button
             className="utility"
             onClick={() => setDialog({ kind: "updates" })}
@@ -581,24 +630,27 @@ function App() {
       <main>
         <header className="page-header">
           <div>
-            <p className="eyebrow">本机工具环境</p>
             <h1>
-              {page === "services"
-                ? "MCP 服务"
-                : page === "gateways"
-                  ? "统一入口"
-                  : page === "accounts"
-                    ? "账号"
-                    : "Agent"}
+              {
+                {
+                  services: "MCP 服务",
+                  agents: "AI 助手",
+                  gateways: "统一入口",
+                  accounts: "账号与授权",
+                  tools: "工具中心",
+                }[page]
+              }
             </h1>
             <p className="subtitle">
-              {page === "services"
-                ? "添加服务与托管账号，供 MCP 入口和 CLI 使用。"
-                : page === "gateways"
-                  ? "每个 Agent 配置一个入口，使用所选的多个 MCP 服务。"
-                  : page === "accounts"
-                    ? "查看认证由谁维护，以及哪些 Agent 正在使用。"
-                    : "选择客户端，查看配置位置与 MCP 服务接入。"}
+              {
+                {
+                  services: "检查服务连接，选择要使用这些服务的助手。",
+                  agents: "按助手查看统一入口、服务和配置文件。",
+                  gateways: "一次配置多个服务，按需加载工具。",
+                  accounts: "登录或更新凭据，查看哪些助手共用授权。",
+                  tools: "查找工具、查看参数、试用工具或生成终端命令。",
+                }[page]
+              }
             </p>
           </div>
           <div className="header-actions">
@@ -612,15 +664,19 @@ function App() {
               <RefreshCw size={15} className={refreshing ? "spin" : ""} />
               {refreshing ? "刷新中…" : "刷新"}
             </button>
-            <button
-              className="button primary"
-              onClick={() =>
-                setDialog({ kind: page === "gateways" ? "gateway" : "editor" })
-              }
-            >
-              <Plus size={16} />
-              {page === "gateways" ? "创建统一入口" : "添加 MCP"}
-            </button>
+            {["services", "gateways"].includes(page) && (
+              <button
+                className="button primary"
+                onClick={() =>
+                  setDialog({
+                    kind: page === "gateways" ? "gateway" : "editor",
+                  })
+                }
+              >
+                <Plus size={16} />
+                {page === "gateways" ? "创建统一入口" : "添加 MCP"}
+              </button>
+            )}
           </div>
         </header>
         {failure && (
@@ -646,31 +702,13 @@ function App() {
         )}
         {data && (
           <>
-            <div className="scope-line">
-              <span className="live-dot" />
-              <span>
-                {data.sources.filter((source) => source.exists).length}{" "}
-                个配置位置
-              </span>
-              <span className="divider">/</span>
-              <button onClick={() => setPage("agents")}>
-                支持 {localAgents.length} 类 · 已安装{" "}
-                {localAgents.filter((agent) => agent.installed).length} 类
-                <ArrowRight size={12} />
-              </button>
-              <button onClick={() => setDialog({ kind: "sources" })}>
-                查看范围
-                <ArrowRight size={12} />
-              </button>
-              <small>
-                更新于{" "}
-                {new Date(checked).toLocaleTimeString("zh-CN", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                  second: "2-digit",
-                })}
-              </small>
-            </div>
+            {page === "tools" && (
+              <ToolsPage
+                initial={toolSource}
+                connections={data.connections}
+                onAdd={() => setDialog({ kind: "editor" })}
+              />
+            )}
             {data.sources.some((source) => source.error) && (
               <div className="warning-banner">
                 部分配置读取失败，已显示其他可读取的服务。
@@ -684,6 +722,17 @@ function App() {
             )}
             {page === "services" && (
               <>
+                <Overview
+                  data={data}
+                  onFilter={(value) => {
+                    setFilter(value);
+                    setQuery("");
+                    setSelected([]);
+                  }}
+                  onAgents={() => setPage("agents")}
+                  onGateways={() => setPage("gateways")}
+                  onTools={openTools}
+                />
                 <div className="toolbar">
                   <div className="filters">
                     {[
@@ -691,7 +740,8 @@ function App() {
                       ["stdio", "本地进程"],
                       ["http", "HTTP"],
                       ["http-api", "HTTP API"],
-                      ["shared", "共享账号"],
+                      ["shared", "共享"],
+                      ["attention", "需处理"],
                     ].map(([id, label]) => (
                       <button
                         key={id}
@@ -840,7 +890,7 @@ function App() {
                           <div
                             className="linked-agents"
                             role="group"
-                            aria-label="Agent 接入状态"
+                            aria-label="助手接入状态"
                           >
                             {linkedAgents.length ? (
                               linkedAgents.map((client) => (
@@ -859,25 +909,17 @@ function App() {
                                   <small>
                                     {!client.installed
                                       ? "未安装"
-                                      : presentBindings(connection).some(
-                                            (binding) =>
-                                              binding.agent === client.id &&
-                                              binding.enabled,
-                                          )
-                                        ? presentBindings(connection).some(
-                                            (binding) =>
-                                              binding.agent === client.id &&
-                                              binding.enabled &&
-                                              binding.mode === "shared",
-                                          )
-                                          ? "共享"
-                                          : "直连"
-                                        : "已停用"}
+                                      : routeLabel(
+                                          presentBindings(connection).filter(
+                                            (b) => b.agent === client.id,
+                                          ),
+                                          entries,
+                                        )}
                                   </small>
                                 </button>
                               ))
                             ) : (
-                              <span className="muted">尚未接入 Agent</span>
+                              <span className="muted">尚未配置助手</span>
                             )}
                             {bindingWarning(connection)}
                           </div>
@@ -887,10 +929,40 @@ function App() {
                               !!busy ||
                               !localAgents.some((client) => client.configurable)
                             }
-                            onClick={() => connect([connection])}
+                            onClick={() => {
+                              if (
+                                connection.detected ||
+                                !connection.active ||
+                                (connection.status !== "needs_auth" &&
+                                  (connection.lastError ||
+                                    connection.status === "error" ||
+                                    linkedAgents.length))
+                              ) {
+                                setDialog({ kind: "detail", connection });
+                              } else if (connection.status === "needs_auth") {
+                                setDialog({ kind: "credential", connection });
+                              } else if (
+                                connection.status === "configured" &&
+                                connection.transport !== "http-api"
+                              ) {
+                                void probe(connection);
+                              } else connect([connection]);
+                            }}
                           >
-                            <Plus size={14} />
-                            接给 Agent
+                            {connection.detected
+                              ? "查看配置"
+                              : !connection.active
+                                ? "重新连接"
+                                : connection.status === "needs_auth"
+                                  ? "处理授权"
+                                  : needsAttention(connection)
+                                    ? "诊断连接"
+                                    : linkedAgents.length
+                                      ? "管理"
+                                      : connection.status === "configured" &&
+                                          connection.transport !== "http-api"
+                                        ? "检查连接"
+                                        : "添加到助手"}
                           </button>
                         </div>
                       </article>
@@ -902,21 +974,29 @@ function App() {
                       <h3>
                         {query || filter !== "all"
                           ? "没有匹配的服务"
-                          : "把已有的 MCP 接到一起"}
+                          : "添加第一个 MCP 服务"}
                       </h3>
                       <p>
                         {query || filter !== "all"
                           ? "尝试其他名称或筛选条件。"
-                          : "支持的配置会自动显示，也可以添加服务或配置位置。"}
+                          : "粘贴服务地址或配置，检查连接，再选择要使用它的助手。"}
                       </p>
                       {!query && filter === "all" && (
-                        <button
-                          className="button"
-                          onClick={() => setDialog({ kind: "sources" })}
-                        >
-                          <FolderPlus size={16} />
-                          添加配置位置
-                        </button>
+                        <div className="empty-actions">
+                          <button
+                            className="button primary"
+                            onClick={() => setDialog({ kind: "editor" })}
+                          >
+                            添加第一个服务
+                          </button>
+                          <button
+                            className="button"
+                            onClick={() => setDialog({ kind: "sources" })}
+                          >
+                            <FolderPlus size={16} />
+                            从配置文件查找
+                          </button>
+                        </div>
                       )}
                     </div>
                   )}
@@ -944,10 +1024,11 @@ function App() {
                           <h2>{entry.title}</h2>
                           <p>
                             {entry.members!.length} 项托管服务 · 配置名称
-                            mcplink{entry.dynamicTools && " · 动态工具发现"}
+                            mcplink
                           </p>
                         </div>
                       </div>
+                      <GatewayStats entry={entry} />
                       <p>
                         {entry
                           .members!.map(
@@ -965,15 +1046,18 @@ function App() {
                               agentLabel(b.agent),
                             ),
                           ),
-                        ].join("、") || "尚未接给 Agent"}{" "}
+                        ].join("、") || "尚未配置助手"}{" "}
                         · 使用上游托管认证
                       </p>
+                      {entry.lastError && (
+                        <p className="inline-error">{entry.lastError}</p>
+                      )}
                       <div className="card-actions">
                         <button
                           className="button small primary"
                           onClick={() => connect([entry])}
                         >
-                          接给 Agent
+                          添加到助手
                         </button>
                         <button
                           className="button small"
@@ -1000,7 +1084,7 @@ function App() {
                             })
                           }
                         >
-                          通知 Agent 刷新
+                          通知助手刷新
                         </button>
                         <button
                           className="button small"
@@ -1018,8 +1102,7 @@ function App() {
                     <Link2 size={30} />
                     <h2>用一个入口接入多个服务</h2>
                     <p>
-                      先添加托管服务，再创建统一入口并接给
-                      Agent。单服务入口、统一入口与 CLI 共用服务账号授权。
+                      选择要共享的服务，再选择助手。已有的登录授权可以继续使用。
                     </p>
                     <button
                       className="button primary"
@@ -1066,7 +1149,7 @@ function App() {
                           </dd>
                         </div>
                         <div>
-                          <dt>关联 Agent</dt>
+                          <dt>关联助手</dt>
                           <dd>
                             {[
                               ...new Set(
@@ -1138,7 +1221,7 @@ function App() {
                               setDialog({
                                 kind: "confirm",
                                 title: "重新连接",
-                                message: `重新启用 ${connection.title}（${connection.endpoint}）后，已共享的 Agent 可再次请求该服务。`,
+                                message: `重新启用 ${connection.title}（${connection.endpoint}）后，已接入的助手可再次请求该服务。`,
                                 method: "connections.reconnect",
                                 params: { id: connection.id },
                               })
@@ -1156,7 +1239,7 @@ function App() {
                                 setDialog({
                                   kind: "confirm",
                                   title: "断开托管认证",
-                                  message: `断开 ${connection.title} 的认证？共享此账号的 Agent 将需要重新认证；原生直连凭据需在相应客户端处理。`,
+                                  message: `断开 ${connection.title} 的认证？共享此账号的助手将需要重新认证。原生直连凭据需在相应客户端处理。`,
                                   method: "credentials.disconnect",
                                   params: { id: connection.id },
                                 })
@@ -1322,20 +1405,35 @@ function App() {
                         处配置
                       </span>
                       <span>
-                        <strong>{currentBindings.length}</strong>项已接入
+                        <strong>{configuredServices.length}</strong>项已配置服务
                       </span>
                       <span>
-                        <strong>
-                          {
-                            currentBindings.filter(
-                              (binding) => binding.mode === "shared",
-                            ).length
-                          }
-                        </strong>
-                        项共享代理
+                        <strong>{attachedEntries.length}</strong>个统一入口
                       </span>
                     </div>
                   )}
+                  {attachedEntries.map((entry) => {
+                    const external = ownBindings(entry).some(
+                      (b) => b.agent === currentAgent.id && b.external,
+                    );
+                    return (
+                      <div className="agent-entry" key={entry.id}>
+                        <div>
+                          <strong>{entry.title}</strong>
+                          <small>
+                            统一入口 · 动态工具发现
+                            {entry.dynamicTools ? "已开启" : "已关闭"}
+                          </small>
+                          {external && (
+                            <small>
+                              已有配置可保留。关联后才能在这里管理。
+                            </small>
+                          )}
+                        </div>
+                        {bindingCell(entry, currentAgent.id)}
+                      </div>
+                    );
+                  })}
                   <div className="agent-service-heading">
                     <h3>MCP 服务</h3>
                     {!currentImportOnly && (
@@ -1347,20 +1445,13 @@ function App() {
                           className={!agentOnlyConfigured ? "active" : ""}
                           onClick={() => setAgentOnlyConfigured(false)}
                         >
-                          全部 {data.connections.length}
+                          全部 {services.length}
                         </button>
                         <button
                           className={agentOnlyConfigured ? "active" : ""}
                           onClick={() => setAgentOnlyConfigured(true)}
                         >
-                          已接入{" "}
-                          {
-                            new Set(
-                              currentBindings.map(
-                                (binding) => binding.connectionId || binding.id,
-                              ),
-                            ).size
-                          }
+                          已接入 {configuredServices.length}
                         </button>
                       </div>
                     )}
@@ -1382,7 +1473,7 @@ function App() {
                           <span>
                             <strong>{connection.title}</strong>
                             <small title={connection.endpoint}>
-                              {connection.endpoint}
+                              {connection.accountLabel || connection.endpoint}
                             </small>
                           </span>
                         </button>
@@ -1447,10 +1538,9 @@ function App() {
         <Modal title="配置来源" wide onClose={() => setDialog(undefined)}>
           <div className="modal-body">
             <p className="muted">
-              十一类 Agent 支持原生配置管理和 MCP 共享代理，未安装时不可写入。
-              千问办公适配共享 JSON
-              存储；身份隔离存储使用客户端导入。豆包工作使用客户端导入。
-              插件、托管及共享回退来源按各自权限维护。
+              支持 {localAgents.length} 类助手，已安装{" "}
+              {localAgents.filter((a) => a.installed).length}{" "}
+              类。写入前会预览变更。只读配置、插件和客户端原有授权保持原样。
             </p>
             {data?.sources.map((source) => (
               <div className="source-row" key={source.id}>
@@ -1715,7 +1805,7 @@ function App() {
                   <p>
                     “退出
                     mcplink”会停止后台并清理共享服务；“只退出界面”保留代理运行。后续
-                    Agent 请求仍可按需启动后台。
+                    助手请求仍可按需启动后台。
                   </p>
                   <button
                     className="button small"
@@ -1742,11 +1832,26 @@ function App() {
         <Modal
           title={dialog.connection.title}
           wide
-          onClose={() => setDialog(undefined)}
+          onClose={() => {
+            setNotice(undefined);
+            setDialog(undefined);
+          }}
         >
           <div className="modal-body">
             <div className="detail-status">
-              <Status value={dialog.connection.status} />
+              <Status
+                value={dialog.connection.status}
+                label={
+                  dialog.connection.members &&
+                  dialog.connection.status === "ready"
+                    ? !dialog.connection.checkedAt
+                      ? "入口已保存"
+                      : dialog.connection.lastError
+                        ? "部分可用"
+                        : undefined
+                    : undefined
+                }
+              />
               <span className="muted">{time(dialog.connection.checkedAt)}</span>
             </div>
             <dl className="details">
@@ -1777,11 +1882,48 @@ function App() {
                 <dd>{dialog.connection.accountLabel || "原生服务维护"}</dd>
               </div>
             </dl>
-            {dialog.connection.lastError && (
-              <div className="warning-banner">
-                {dialog.connection.lastError}
-              </div>
+            {!!checks[dialog.connection.id]?.length && (
+              <details className="check-history">
+                <summary>
+                  本次使用期间的检查记录（{checks[dialog.connection.id].length}
+                  ）
+                </summary>
+                {checks[dialog.connection.id].map((check, i) => (
+                  <p key={i}>
+                    {time(check.at)} · {check.result}
+                  </p>
+                ))}
+              </details>
             )}
+            {needsAttention(dialog.connection) && (
+              <Diagnostics
+                key={dialog.connection.id}
+                connection={dialog.connection}
+              />
+            )}
+            {dialog.connection.members && (
+              <GatewayStats entry={dialog.connection} />
+            )}
+            {dialog.connection.members && (
+              <p className="field-help">
+                检查工具会读取业务清单，不会执行工具，也不能确认助手已加载配置。
+              </p>
+            )}
+            {dialog.connection.status === "needs_auth" &&
+              !dialog.connection.detected &&
+              !dialog.connection.members && (
+                <button
+                  className="button"
+                  onClick={() =>
+                    setDialog({
+                      kind: "credential",
+                      connection: dialog.connection,
+                    })
+                  }
+                >
+                  设置认证
+                </button>
+              )}
             <div className="split-buttons">
               <button
                 className="button primary"
@@ -1789,7 +1931,7 @@ function App() {
                 onClick={() => void connect([dialog.connection])}
               >
                 <ArrowLeftRight size={15} />
-                接给 Agent
+                添加到助手
               </button>
               <button
                 className="button"
@@ -1865,7 +2007,7 @@ function App() {
                     setDialog({
                       kind: "confirm",
                       title: "重新连接",
-                      message: `重新启用 ${dialog.connection.title}（${dialog.connection.endpoint}）后，已共享的 Agent 可再次请求该服务。`,
+                      message: `重新启用 ${dialog.connection.title}（${dialog.connection.endpoint}）后，已接入的助手可再次请求该服务。`,
                       method: "connections.reconnect",
                       params: { id: dialog.connection.id },
                     })
@@ -1887,14 +2029,32 @@ function App() {
                         )?.title || "服务已移除"}
                       </strong>
                       <small>
-                        工具前缀 {member.namespace}__ · 复用托管账号
+                        {member.includeTools
+                          ? `仅开放 ${member.includeTools.length} 个工具`
+                          : "沿用服务的工具范围"}
                       </small>
                     </div>
                   </div>
                 ))}
               </>
             )}
-            <h3 className="section-label">Agent 接入</h3>
+            <h3 className="section-label">助手接入</h3>
+            {viaGateways(dialog.connection).map((entry) => (
+              <button
+                key={entry.id}
+                className="gateway-route"
+                onClick={() => setDialog({ kind: "detail", connection: entry })}
+              >
+                通过「{entry.title}」使用 ·{" "}
+                {ownBindings(entry)
+                  .filter((b) => !b.missing)
+                  .map(
+                    (b) => agentLabel(b.agent) + (b.enabled ? "" : "（停用）"),
+                  )
+                  .join("、") || "尚未配置助手"}{" "}
+                <ArrowRight size={14} />
+              </button>
+            ))}
             {ownBindings(dialog.connection).map((binding) => (
               <div
                 className="binding-detail"
@@ -1913,6 +2073,7 @@ function App() {
                       ? "通过 mcplink 共享账号"
                       : "直连"}{" "}
                     · {binding.enabled ? "启用" : "停用"}
+                    {binding.external && ` · 已识别 ${binding.name}，尚未关联`}
                     {binding.unavailable
                       ? " · 来源无法读取，可解除绑定"
                       : binding.missing
@@ -1960,12 +2121,24 @@ function App() {
                       ?.readOnly
                   }
                   onClick={() =>
-                    connect([dialog.connection], binding.agent, binding)
+                    binding.external
+                      ? setDialog({
+                          kind: "confirm",
+                          title: "关联已有入口",
+                          message: `核对并关联 ${agentLabel(binding.agent)} 中的 ${binding.name} 和「${dialog.connection.title}」。只保存绑定记录，保留现有配置文件。`,
+                          method: "connections.import",
+                          params: {
+                            sourceId: binding.sourceId,
+                            name: binding.name,
+                            expectedConnectionId: dialog.connection.id,
+                          },
+                        })
+                      : connect([dialog.connection], binding.agent, binding)
                   }
                 >
-                  管理
+                  {binding.external ? "关联已有入口" : "管理"}
                 </button>
-                {!dialog.connection.detected && (
+                {!binding.external && !dialog.connection.detected && (
                   <button
                     className="text-button"
                     disabled={!!busy}
@@ -1991,7 +2164,9 @@ function App() {
             <h3 className="section-label">
               {dialog.connection.transport === "http-api"
                 ? "本地工具定义"
-                : "实际工具"}{" "}
+                : dialog.connection.members
+                  ? "业务工具"
+                  : "实际工具"}{" "}
               {visibleTools ? `· ${visibleTools.length}` : ""}
             </h3>
             {visibleTools?.map((tool) => (
@@ -2014,7 +2189,12 @@ function App() {
               </p>
             )}
             {!dialog.connection.detected &&
-              ownBindings(dialog.connection).length === 0 && (
+              ownBindings(dialog.connection).length === 0 &&
+              (viaGateways(dialog.connection).length ? (
+                <p className="muted">
+                  如需删除此服务，请先从上方列出的统一入口中移除。
+                </p>
+              ) : (
                 <button
                   className="text-button danger"
                   disabled={!!busy}
@@ -2022,7 +2202,7 @@ function App() {
                     setDialog({
                       kind: "confirm",
                       title: "删除本地连接",
-                      message: `删除 ${dialog.connection.title} 的本地记录？已接入的 Agent 需先移除绑定。`,
+                      message: `确认删除「${dialog.connection.title}」的本地记录？`,
                       method: "connections.delete",
                       params: { id: dialog.connection.id },
                     })
@@ -2030,7 +2210,7 @@ function App() {
                 >
                   删除本地连接
                 </button>
-              )}
+              ))}
           </div>
         </Modal>
       )}
@@ -2184,6 +2364,39 @@ function App() {
           </div>
         </Modal>
       )}
+      {dialog?.kind === "route" && (
+        <RoutePicker
+          entries={entries}
+          connections={dialog.connections}
+          bindings={data?.bindings || []}
+          target={dialog.targetAgent}
+          onCancel={() => setDialog(undefined)}
+          onAdvanced={() => setDialog({ ...dialog, kind: "connect" })}
+          onChoose={(entry) => {
+            if (
+              entry &&
+              dialog.connections.every((c) =>
+                entry.members?.some((m) => m.connectionId === c.id),
+              )
+            ) {
+              if (
+                dialog.targetAgent &&
+                ownBindings(entry).some(
+                  (b) => !b.missing && b.agent === dialog.targetAgent,
+                )
+              )
+                setDialog({ kind: "detail", connection: entry });
+              else connect([entry], dialog.targetAgent);
+            } else
+              setDialog({
+                kind: "gateway",
+                connection: entry,
+                additions: dialog.connections,
+                targetAgent: dialog.targetAgent,
+              });
+          }}
+        />
+      )}
       {dialog?.kind === "connect" && (
         <ConnectDialog
           connections={dialog.connections}
@@ -2192,17 +2405,25 @@ function App() {
           sources={data?.sources || []}
           clients={localAgents}
           bindings={data?.bindings || []}
-          onClose={() => setDialog(undefined)}
+          onClose={() => {
+            setNotice(undefined);
+            setDialog(undefined);
+          }}
           onDone={async () => {
             setSelected([]);
             await load();
           }}
           onNotice={setNotice}
+          onVerify={(connection) => {
+            setDialog({ kind: "detail", connection });
+            void probe(connection, true);
+          }}
         />
       )}
       {dialog?.kind === "editor" && (
         <Editor
           key={dialog.connection?.id}
+          existing={services}
           connection={dialog.connection}
           sharedAgents={
             dialog.connection
@@ -2216,23 +2437,55 @@ function App() {
               : []
           }
           onClose={() => setDialog(undefined)}
-          onDone={async () => {
+          onDone={async (saved, check) => {
+            if (check) {
+              setDialog({ kind: "detail", connection: saved });
+              await probe(saved, true);
+              return;
+            }
             await load();
-            setDialog((previous) => previous === dialog ? undefined : previous);
+            setDialog((previous) =>
+              previous === dialog ? undefined : previous,
+            );
           }}
         />
       )}
       {dialog?.kind === "gateway" && (
         <GatewayDialog
+          key={dialog.connection?.id}
           connection={dialog.connection}
+          additions={dialog.additions}
+          affected={
+            dialog.connection
+              ? [
+                  ...new Set(
+                    ownBindings(dialog.connection)
+                      .filter((b) => !b.missing)
+                      .map((b) => agentLabel(b.agent)),
+                  ),
+                ]
+              : []
+          }
           connections={data?.connections || []}
           onClose={() => setDialog(undefined)}
           onDone={async (entry) => {
             await load();
+            setSelected([]);
+            const linked = ownBindings(entry).some(
+              (b) =>
+                !b.missing &&
+                (!dialog.targetAgent || b.agent === dialog.targetAgent),
+            );
             setDialog((previous) =>
-              previous === dialog
-                ? { kind: "detail", connection: entry }
-                : previous,
+              previous !== dialog
+                ? previous
+                : dialog.additions && !linked
+                  ? {
+                      kind: "connect",
+                      connections: [entry],
+                      targetAgent: dialog.targetAgent,
+                    }
+                  : { kind: "detail", connection: entry },
             );
           }}
         />
@@ -2241,7 +2494,10 @@ function App() {
         <CliDialog
           connection={dialog.connection}
           connections={data?.connections || []}
-          onClose={() => setDialog(undefined)}
+          onClose={() => {
+            setDialog(undefined);
+            void load();
+          }}
         />
       )}
       {dialog?.kind === "credential" && (
@@ -2251,7 +2507,9 @@ function App() {
           onClose={() => setDialog(undefined)}
           onDone={async () => {
             await load();
-            setDialog((previous) => previous === dialog ? undefined : previous);
+            setDialog((previous) =>
+              previous === dialog ? undefined : previous,
+            );
           }}
         />
       )}

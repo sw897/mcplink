@@ -24,6 +24,8 @@ def main():
     parser.add_argument("--browser-driver", default="agent-browser")
     parser.add_argument("--frontend-dir", type=Path, default=ROOT / "dist")
     focused = parser.add_mutually_exclusive_group()
+    focused.add_argument("--workspace-only", action="store_true", help="Check service onboarding and tool center")
+    focused.add_argument("--antigravity-only", action="store_true", help="Check existing Bridge association in the Agent panel")
     focused.add_argument("--import-only", action="store_true", help="Run focused OpenAPI editor acceptance")
     focused.add_argument("--forms-only", action="store_true", help="Run focused recovery and OpenAPI form acceptance")
     parser.add_argument("--strict-editor-effects", action="store_true", help="Expect development React to restart the editor effect")
@@ -64,7 +66,7 @@ def main():
                 form_requests.append((method, params.get("id"), params.get("settings", {}).get("callbackPort")))
             if method == "oauth.configure" and not oauth_release.wait(30):
                 return self.send_error(504)
-            if method not in {"httpApi.import","snapshot","connections.detail","connections.save","connections.export_config","changes.preview","changes.apply","sources.add","connections.source_detail","connections.import","connections.detach","connections.probe","changes.preview_restore","changes.restore","credentials.disconnect","changes.history","gateway.save","connections.tools","tools.describe","tools.call","cli.generate","cli.inspect","cli.check","gateway.refresh","oauth.configure"}:
+            if method not in {"connections.parse_input","httpApi.import","snapshot","connections.detail","connections.save","connections.export_config","changes.preview","changes.apply","sources.add","connections.source_detail","connections.import","connections.detach","connections.probe","changes.preview_restore","changes.restore","credentials.disconnect","changes.history","gateway.save","connections.tools","tools.describe","tools.call","cli.generate","cli.inspect","cli.check","gateway.refresh","oauth.configure"}:
                 return self.send_error(403)
             if method == "sources.add" and params != {"agent":"codex","path":str(extra)}:
                 return self.send_error(403)
@@ -333,11 +335,11 @@ if (location.origin === ORIGIN) {
 
         button("添加 MCP")
         browser("find", "label", "显示名称", "fill", "内网目标验收")
-        browser("find", "label", "接入名称", "fill", "private_origin_fixture")
+        browser("find", "label", "服务标识", "fill", "private_origin_fixture")
         origin = "https://private.fixture.invalid:8443"
         browser("find", "label", "MCP 地址", "fill", origin + "/mcp")
         browser("find", "label", "允许此 HTTPS 来源访问内网", "click")
-        button("保存连接")
+        button("仅保存")
         wait_for("!document.querySelector('dialog[open]')")
         managed = next(c for c in harness.rpc("snapshot")["connections"] if c["name"] == "private_origin_fixture")
         assert harness.rpc("connections.detail", {"id":managed["id"]})["definition"]["privateNetworkOrigin"] == origin
@@ -400,7 +402,7 @@ if (location.origin === ORIGIN) {
         wait_for("!document.querySelector('dialog[open]')")
         checks.append("a missing member is visible, blocks save until removed, and a single repair preserves the surviving scope")
 
-        click_button("账号")
+        click_button("账号与授权")
         click_card_action("恢复表单验收", "设置认证")
         browser("click", "dialog .oauth-option summary")
         port_input = 'dialog .oauth-option input[inputmode="numeric"]'
@@ -442,6 +444,18 @@ if (location.origin === ORIGIN) {
                 "--executable-path",args.chrome,"--init-script",str(shim),"open",origin)
         browser("set","viewport","940","620")
         browser("wait","--text","免认证服务")
+        if args.workspace_only:
+            from workspace_ui import exercise
+            exercise(harness, browser, click_button, wait_for, audit)
+            checks.append("guided connection, reuse of an existing entry, consistent counts and tool discovery")
+            result["conclusion"] = "PASS"
+            return
+        if args.antigravity_only:
+            from antigravity import exercise_ui
+            exercise_ui(harness, browser, click_button, wait_for, audit)
+            checks.append("Antigravity recognizes a dynamic gateway and associates it without rewriting native configuration")
+            result["conclusion"] = "PASS"
+            return
         if args.import_only:
             import_acceptance()
             result["conclusion"] = "PASS"
@@ -453,15 +467,16 @@ if (location.origin === ORIGIN) {
             return
         modal_backdrop_acceptance()
         audit("services")
-        browser("find","role","button","click","--name","账号","--exact")
+        browser("find","role","button","click","--name","账号与授权","--exact")
         wait_for("Array.from(document.querySelectorAll('article')).some(a=>a.textContent.includes('免认证服务') && a.textContent.includes('本机未配置独立凭据') && !a.textContent.includes('断开'))")
         checks.append("an unverified HTTP service shows the local credential state")
-        browser("find","role","button","click","--name","Agent","--exact")
+        browser("find","role","button","click","--name","AI 助手","--exact")
         browser("find","role","button","click","--name","添加来源","--exact")
         wait_for("document.querySelector('.agent-metrics strong')?.textContent === '2'")
         browser("find","first",".agent-services .cell-add","click")
         if "纳入托管并继续" in browser("snapshot"):
             browser("find","role","button","click","--name","纳入托管并继续")
+        click_button("高级方式 · 独立入口或原生直连")
         wait_for("document.querySelector('dialog[open]') && !document.querySelector('dialog input[type=checkbox]:checked')")
         browser("press","Escape")
         checks.append("Agent page adds a second Codex source and requires a target choice")
@@ -472,7 +487,9 @@ if (location.origin === ORIGIN) {
         browser("find","label","显示名称","fill","更名后的服务")
         browser("find","role","button","click","--name","保存连接")
         browser("wait","--text","更名后的服务")
-        browser("click","article:first-of-type .service-card-footer > button")
+        click_button("更名后的服务 详情")
+        click_button("添加到助手")
+        click_button("高级方式 · 独立入口或原生直连")
         wait_for("document.querySelector('dialog[open]')?.contains(document.activeElement)")
         browser("press","Tab")
         wait_for("document.querySelector('dialog').contains(document.activeElement)")
@@ -480,7 +497,7 @@ if (location.origin === ORIGIN) {
         audit("connect")
         browser("screenshot",str(record/"connect-min.png"))
         checks.append("minimum-size dialog keeps focus and preview button visible")
-        wait_for("document.querySelector('dialog input[name=mode]:checked')?.value !== 'direct' && document.querySelector('dialog .mode-choices label.chosen')?.innerText.includes('单服务入口')")
+        wait_for("document.querySelector('dialog input[name=mode]:checked')?.value !== 'direct' && document.querySelector('dialog .mode-choices label.chosen')?.innerText.includes('独立入口')")
         browser("click","dialog .mode-choices label:first-child")
         browser("find","first","dialog label.target input","click")
         browser("find","role","button","click","--name","预览变更")
@@ -584,7 +601,7 @@ if (location.origin === ORIGIN) {
 
         button("研发文档 详情")
         button("管理")
-        wait_for("document.querySelector('dialog .target input:checked')?.closest('label').innerText.includes('Hermes') && document.querySelector('dialog input[name=mode]:checked')?.parentElement.innerText.includes('单服务入口')")
+        wait_for("document.querySelector('dialog .target input:checked')?.closest('label').innerText.includes('Hermes') && document.querySelector('dialog input[name=mode]:checked')?.parentElement.innerText.includes('独立入口')")
         browser("screenshot",str(record/"manage-binding.png"))
         browser("press","Escape")
         button("研发文档 详情")
@@ -597,7 +614,7 @@ if (location.origin === ORIGIN) {
         button("检查工具")
         browser("wait","--text","search_documents")
         browser("press","Escape")
-        button("账号")
+        button("账号与授权")
         wait_for("[...document.querySelectorAll('article')].some(a=>a.innerText.includes('团队检索') && a.innerText.includes('需要认证') && a.innerText.includes('本机未配置独立凭据'))")
         button("断开")
         button("确认")
@@ -648,7 +665,7 @@ if (location.origin === ORIGIN) {
             "url":office_url,"headers":{"Authorization":"synthetic-fixture-authorization"}}})["id"]
         harness.rpc("connections.probe", {"id":office_id})
         button("刷新本机配置")
-        button("Agent")
+        button("AI 助手")
         wait_for("!!document.querySelector('button[aria-label=\"查看 WorkBuddy（未安装）\"]')")
         button("查看 WorkBuddy（未安装）")
         wait_for("document.querySelector('.agent-unavailable')?.innerText.includes('未安装，暂不可配置') && document.querySelector('.agent-panel-actions button')?.disabled")
@@ -663,6 +680,7 @@ if (location.origin === ORIGIN) {
             button(f"查看 {client}（未安装）")
             wait_for("document.querySelector('.agent-unavailable')?.innerText.includes('导入结果需在客户端确认') && !document.querySelector('.agent-source-details')")
             button(f"生成 办公接入验收 的 {client} 配置")
+            button("高级方式 · 独立入口或原生直连")
             wait_for("document.querySelectorAll('dialog .target input:checked').length === 1 && document.querySelector('dialog .target input:checked')?.closest('label').innerText.includes(" + json.dumps(client) + ")")
             browser("click","dialog .mode-choices label:first-child")
             button("生成导入配置")
@@ -710,6 +728,7 @@ if (location.origin === ORIGIN) {
         row = json.loads(browser("eval", "[...document.querySelectorAll('.agent-service-row')].findIndex(row=>row.querySelector('.service-name')?.textContent.includes('办公接入验收')) + 1"))
         assert row > 0
         browser("click", f".agent-service-row:nth-child({row}) .cell-add")
+        button("高级方式 · 独立入口或原生直连")
         wait_for("document.querySelectorAll('dialog .target input:checked').length === 1 && !document.querySelector('dialog .target input:checked').closest('label').innerText.includes('客户端导入')")
         browser("click", "dialog .mode-choices label:first-child")
         button("预览变更")
@@ -731,6 +750,7 @@ if (location.origin === ORIGIN) {
         button("刷新本机配置")
         wait_for("document.querySelector('.agent-unavailable')?.innerText.includes('身份隔离') && !document.querySelector('.agent-source-details')")
         button("生成 办公接入验收 的 千问办公 配置")
+        button("高级方式 · 独立入口或原生直连")
         button("生成导入配置")
         browser("wait", "--text", "千问办公 · 待客户端导入")
         assert qwen_path.read_bytes() == before_private
@@ -745,6 +765,7 @@ if (location.origin === ORIGIN) {
         row = json.loads(browser("eval", "[...document.querySelectorAll('.agent-service-row')].findIndex(row=>row.querySelector('.service-name')?.textContent.includes('办公接入验收')) + 1"))
         assert row > 0
         browser("click", f".agent-service-row:nth-child({row}) .cell-add")
+        button("高级方式 · 独立入口或原生直连")
         wait_for("document.querySelectorAll('dialog .target input:checked').length === 1 && !document.querySelector('dialog .target input:checked').closest('label').innerText.includes('客户端导入')")
         browser("click", "dialog .mode-choices label:first-child")
         button("预览变更")
@@ -813,15 +834,15 @@ if (location.origin === ORIGIN) {
             wait_for("[...document.querySelectorAll('.service-card')].some(card=>card.querySelector('.service-name strong')?.textContent==='接入状态验收' && (" + expression + "))")
 
         def account_state(expression):
-            button("账号")
+            button("账号与授权")
             wait_for("[...document.querySelectorAll('.account-card')].some(card=>card.querySelector('.account-heading h2')?.textContent==='接入状态验收' && (" + expression + "))")
 
-        linked_account = "[...card.querySelectorAll('dl > div')].find(row=>row.querySelector('dt')?.textContent==='关联 Agent')?.querySelector('dd')?.textContent"
+        linked_account = "[...card.querySelectorAll('dl > div')].find(row=>row.querySelector('dt')?.textContent==='关联助手')?.querySelector('dd')?.textContent"
         service_state("card.querySelector('.agent-tag')?.textContent.includes('Hermes')")
         account_state(linked_account + " === 'Hermes'")
         hermes_path.write_text(configured.replace("  binding_state:", "  moved_binding_state:", 1))
         assert any(b.get("connectionId")==status_id and b.get("missing") for b in harness.rpc("snapshot")["bindings"])
-        service_state("card.innerText.includes('尚未接入 Agent')")
+        service_state("card.innerText.includes('尚未配置助手')")
         account_state(linked_account + " === '尚未接入'")
         wait_for("[...document.querySelectorAll('.account-card')].some(card=>card.querySelector('.account-heading h2')?.textContent==='接入状态验收' && card.querySelector('.binding-warning')?.innerText.includes('Hermes · 配置缺失'))")
         audit("binding-missing")
@@ -874,6 +895,7 @@ if (location.origin === ORIGIN) {
         button("统一入口")
         browser("click", ".header-actions button.primary")
         browser("find", "label", "入口名称", "fill", "桌面聚合入口")
+        browser("uncheck", "dialog .target input[type=checkbox]")
         browser("find", "label", "聚合服务甲", "click")
         browser("find", "label", "聚合服务乙", "click")
         browser("find", "first", ".tool-range > button", "click")
@@ -906,7 +928,7 @@ if (location.origin === ORIGIN) {
         button("详情与绑定")
         wait_for("document.querySelector('dialog')?.innerText.includes('入口中的服务')")
         browser("press", "Escape")
-        button("接给 Agent")
+        button("添加到助手")
         wait_for("document.querySelectorAll('dialog .mode-choices input').length === 1 && document.querySelector('dialog .mode-choices')?.innerText.includes('统一入口')")
         hermes_target = 'dialog[open] .target input[type=checkbox][value="hermes:user"]'
         wait_for("!!document.querySelector(" + json.dumps(hermes_target) + ") && !document.querySelector(" + json.dumps(hermes_target) + ").disabled")
@@ -930,6 +952,7 @@ if (location.origin === ORIGIN) {
         button("完成")
         native_before = hermes_path.read_bytes()
         button("服务与工具范围")
+        wait_for("document.querySelector('dialog .target input')?.checked === false")
         browser("find", "label", "聚合服务乙", "click")
         button("保存入口")
         wait_for("document.querySelector('dialog')?.innerText.includes('入口中的服务') && document.querySelectorAll('dialog .binding-detail').length === 2")
@@ -940,6 +963,7 @@ if (location.origin === ORIGIN) {
         browser("screenshot", str(record/"gateway-entry.png"))
         audit("gateways")
         entry = harness.rpc("gateway.list")[0]
+        assert not entry.get("dynamicTools")
         assert entry["members"][0]["includeTools"] == ["read_document"]
         alias = entry["members"][0]["namespace"] + "__read_document"
         import urllib.request
@@ -1024,7 +1048,8 @@ if (location.origin === ORIGIN) {
         checks.append("contract UI shows parameter differences and distinguishes a failed member from removed tools, without calling or rewriting files")
         button("关闭")
         checks.append("desktop shows service/account ownership, explains a tool, guards double submission, generates and checks a credential-free CLI with explicit directory selection")
-        button("通知 Agent 刷新")
+        wait_for("!document.querySelector('dialog[open], [aria-busy=true]') && document.querySelector('.gateway-stats')?.innerText.includes('上次发现')")
+        button("通知助手刷新")
         checks.append("entry exposes an explicit list-refresh action")
         member_id = entry["members"][0]["connectionId"]
         harness.rpc("credentials.update", {"id": member_id, "value": "synthetic-invalid-authorization"})
@@ -1040,7 +1065,7 @@ if (location.origin === ORIGIN) {
         harness.rpc("credentials.update", {"id": member_id, "value": "synthetic-fixture-authorization"})
         assert harness.rpc("connections.probe", {"id": member_id})["connection"]["status"] == "ready"
         checks.append("a failed tool discovery preserves the entry's saved allowlist through edit and save")
-        button("账号")
+        button("账号与授权")
         wait_for("![...document.querySelectorAll('article h2')].some(h=>h.textContent === '桌面聚合入口') && [...document.querySelectorAll('article')].some(a=>a.querySelector('h2')?.textContent === '聚合服务甲' && a.innerText.includes('Hermes'))")
         card_action_layout("accounts")
         checks.append("account card actions preserve their layout at five desktop widths")
@@ -1060,7 +1085,7 @@ if (location.origin === ORIGIN) {
         browser("click", "nav button:first-child")
         button("添加 MCP")
         browser("find", "label", "显示名称", "fill", "HTTP API 桌面验收")
-        browser("find", "label", "接入名称", "fill", "desktop_http_api")
+        browser("find", "label", "服务标识", "fill", "desktop_http_api")
         browser("select", "dialog[open] select", "http-api")
         browser("find", "label", "HTTP API 基础 URL", "fill", api.endpoint)
         definition = {"tools": [http_tool()]}
@@ -1153,7 +1178,7 @@ if (location.origin === ORIGIN) {
         # is the persistent state, including on a slow browser runner.
         browser("eval", "document.querySelector('.toast button')?.click()")
         wait_for("!document.querySelector('.toast')")
-        wait_for("document.querySelector('dialog .warning-banner')?.innerText.includes('HTTP 401')")
+        wait_for("document.querySelector('dialog .diagnostics')?.innerText.includes('HTTP 401')")
         failed_detail = harness.rpc("connections.detail", {"id": api_id})["connection"]
         assert failed_detail["status"] != "ready" and "HTTP 401" in failed_detail["lastError"]
         assert len(api.requests) == 3

@@ -865,6 +865,10 @@ pub fn scan(source: &Source) -> Result<Vec<Detected>> {
     };
     servers
         .iter()
+        .filter(|(_, raw)| {
+            source.agent != Agent::Antigravity
+                || crate::agent_config::antigravity_target(raw).is_some()
+        })
         .map(|(name, raw)| {
             let mut raw = raw.clone();
             if let Some(root) = &source.plugin_root {
@@ -1170,6 +1174,7 @@ pub(crate) fn preserve_native_policy(
     let keys: &[&str] = match source.agent {
         Agent::Codex => &["required", "default_tools_approval_mode", "tools"],
         Agent::Hermes if shared => &["tools"],
+        Agent::Antigravity if shared => &["disabled"],
         _ => &[],
     };
     for key in keys {

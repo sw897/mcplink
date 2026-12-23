@@ -28,6 +28,7 @@ fn names(agent: &Agent) -> (&'static str, &'static str, &'static str, &'static s
         Agent::Kimicode => ("Kimi Code", "Kimi Code.exe", "Kimi Code.app", "kimi"),
         Agent::Workbuddy => ("WorkBuddy", "WorkBuddy.exe", "WorkBuddy.app", ""),
         Agent::Qwenwork => ("QwenWorkCN", "QwenWorkCN.exe", "QwenWorkCN.app", ""),
+        Agent::Antigravity => ("Antigravity", "Antigravity.exe", "Antigravity.app", "agy"),
         Agent::Pi => ("Pi Agent", "pi.exe", "", "pi"),
         Agent::Doubaowork => ("DoubaoWork", "DoubaoWork.exe", "DoubaoWork.app", ""),
         Agent::Removed => unreachable!(),

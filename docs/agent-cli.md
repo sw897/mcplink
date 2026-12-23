@@ -8,7 +8,7 @@ MCP 转 CLI 是 mcplink 的核心能力之一：从工具 Schema 发现参数，
 
 `mcplink` CLI 与桌面使用同一个管理核心、后台、系统凭据库和配置事务。命令不启动桌面或浏览器；后台在首次管理调用时按需启动。`schema` 和 `skill` 离线可用。
 
-客户端与来源支持范围见[Agent 兼容矩阵](agent-discovery.md)。原生文件写入需要客户端已安装。当前源码使用 management API 24，桌面、CLI、Bridge 和后台应使用同一构建。升级前请用旧版本退出后台。管理 Skill 的复制安装目标另见下文。
+客户端与来源支持范围见[Agent 兼容矩阵](agent-discovery.md)。原生文件写入需要客户端已安装。当前源码使用 management API 25，桌面、CLI、Bridge 和后台应使用同一构建。升级前请用旧版本退出后台。管理 Skill 的复制安装目标另见下文。
 
 ## 安装与发现
 
@@ -129,7 +129,7 @@ mcplink connections tools ENTRY_ID
 
 ### 动态工具发现
 
-在桌面「编辑统一入口」中勾选「动态工具发现」，或在 `gateway save --stdin` 传入 `"dynamicTools":true`。编辑时传入入口的 `id`、最新 `editVersion` 和完整的 `connectionIds`。省略该开关会保留已有模式，新建时默认关闭。更改后请在客户端刷新 MCP，已缓存原工具名的会话可能需要重开。设为 `false` 可恢复完整清单。
+当前源码的桌面版新建统一入口时默认勾选「按需加载工具」。使用 CLI 时，在 `gateway save --stdin` 传入 `"dynamicTools":true` 开启。编辑时传入入口的 `id`、最新 `editVersion` 和完整的 `connectionIds`。CLI 省略该开关会保留已有模式，新建时默认关闭。更改后请在客户端刷新 MCP，已缓存原工具名的会话可能需要重开。设为 `false` 可恢复完整清单。
 
 开启后，MCP 客户端只需加载下面四个工具。没有选择服务或所有成员的工具范围都设置为空数组时，不提供任何工具。
 
@@ -327,4 +327,4 @@ python3 tests/e2e/generated_cli.py --record artifacts/e2e/generated-cli/local-ru
 {"title":"阅读入口","connectionIds":["SERVICE_CONNECTION_ID"],"toolSelections":{"SERVICE_CONNECTION_ID":["read_document"]}}
 ```
 
-单服务与聚合 Bridge 接收上游清单变更并向相关客户端发送 `list_changed`；配置、认证和入口策略变化也会通知。可以运行 `mcplink gateway refresh ENTRY_ID` 或点击“通知 Agent 刷新”。传服务连接 ID 时，其引用入口一起更新。通知不会调用业务工具，客户端不支持实时刷新时仍需重载 MCP。
+单服务与聚合 Bridge 接收上游清单变更并向相关客户端发送 `list_changed`。配置、认证和入口策略变化也会通知。可以运行 `mcplink gateway refresh ENTRY_ID` 或点击“通知助手刷新”。传服务连接 ID 时，其引用入口一起更新。通知不会调用业务工具，客户端不支持实时刷新时仍需重载 MCP。

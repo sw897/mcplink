@@ -15,7 +15,7 @@ import traceback
 
 from run import BINARY, FIXTURE, ROOT, Harness, McpClient
 
-NATIVE = {"codex", "hermes", "claude", "opencode", "zcode", "deepseek", "openclaw", "kimicode", "workbuddy", "qwenwork", "pi"}
+NATIVE = {"codex", "hermes", "claude", "opencode", "zcode", "deepseek", "openclaw", "kimicode", "workbuddy", "qwenwork", "pi", "antigravity"}
 MANUAL = {"doubaowork"}
 SUPPORTED = NATIVE | MANUAL
 REMOVED = {"trae", "traecn", "vscode"}
@@ -128,7 +128,7 @@ def main():
         assert before_preview == {s["id"]: Path(s["path"]).read_bytes() if Path(s["path"]).exists() else None for s in sources}
         applied = harness.rpc("changes.apply", {"planId":plan["planId"]})
         assert all(r["status"] == "applied" for r in applied["results"]), applied
-        passed("one read-only preview and transactional batch applies shared native MCP entries to eleven clients and DSH profiles")
+        passed("one read-only preview and transactional batch applies shared native MCP entries to twelve clients and DSH profiles")
 
         shared = snapshot()
         bindings = [b for b in shared["bindings"] if b.get("connectionId") == office]
@@ -156,8 +156,9 @@ def main():
         assert "项目偏好" in harness.rpc("changes.preview", {"connectionId":office,"targetSourceIds":[claude["id"]],"action":"disable"}, error=True)
         passed("enable/disable follows each native format and leaves Claude's client-owned preferences untouched")
 
-        harness.changes(local, [s["id"] for s in sources], mode="direct")
-        for source in sources:
+        direct_sources = [s for s in sources if s["agent"] != "antigravity"]
+        harness.changes(local, [s["id"] for s in direct_sources], mode="direct")
+        for source in direct_sources:
             client, _ = native_client(source, "local_notes", local)
             passed("exported " + source["agent"] + " direct configuration invokes the real stdio MCP fixture")
 
@@ -404,6 +405,14 @@ def main():
             ]:
                 assert "旧后台" in harness.rpc(method, params, error=True)
             assert requests == [], "Pi native operations reached an API 16 daemon"
+            OldBackend.management_api = 24
+            for method, params in [
+                ("snapshot", {}),
+                ("sources.add", {"agent": "antigravity"}),
+                ("connections.import", {"sourceId": "native:antigravity:fixture", "name": "mcplink"}),
+            ]:
+                assert "旧后台" in harness.rpc(method, params, error=True)
+            assert requests == [], "Antigravity operations reached an API 24 daemon"
         finally:
             runtime_path.write_bytes(original_runtime)
             old_backend.shutdown()
@@ -413,6 +422,7 @@ def main():
         passed("API 13 blocks keep-native before dispatch and accepts ordinary deletion requests")
         passed("API 14 blocks office inventory, WorkBuddy configuration and manual exports before dispatch")
         passed("API 15 blocks Qwen native inventory, writes and recovery before dispatch")
+        passed("API 24 blocks Antigravity inventory and association before dispatch")
         passed("API 16 blocks Pi and current WorkBuddy native operations before dispatch")
 
         assert retired.read_text(encoding="utf-8").startswith('{"servers"')

@@ -235,6 +235,8 @@ jobs:
           subprocess.run(['node', '--version'], check=True)
           renderer = [sys.executable, '-u', 'tests/e2e/desktop_ui.py', '--session', 'mcplink-ci-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}', '--chrome', str(chrome), '--browser-driver', str(driver.resolve())]
           subprocess.run([*renderer, '--record', 'artifacts/e2e/ci-renderer'], check=True)
+          subprocess.run([*renderer, '--record', 'artifacts/e2e/ci-renderer-workspace', '--workspace-only'], check=True)
+          subprocess.run([*renderer, '--record', 'artifacts/e2e/ci-renderer-antigravity', '--antigravity-only'], check=True)
           subprocess.run([*renderer, '--record', 'artifacts/e2e/ci-renderer-import', '--import-only'], check=True)
       - name: Restore project Node runtime
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
@@ -318,6 +320,9 @@ jobs:
       - name: Office clients and offline connector import acceptance
         timeout-minutes: 5
         run: python -u tests/e2e/office_agents.py --record artifacts/e2e/ci-office-agents
+      - name: Antigravity shared Desktop and CLI configuration
+        timeout-minutes: 5
+        run: python -u tests/e2e/antigravity.py --record artifacts/e2e/ci-antigravity
       - name: Prepare pinned Pi built-in MCP runtime
         run: npm install --prefix artifacts/e2e/native-pi --no-save --package-lock=false --ignore-scripts @earendil-works/pi-coding-agent@1.5.1
       - name: Pi native configuration and official runtime acceptance

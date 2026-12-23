@@ -4,16 +4,20 @@ import { Connection, Definition, rpc } from "./contracts";
 import { Modal } from "./Modal";
 import { CredentialInput, OpenApiImport } from "./OpenApiImport";
 
+import { suggestName } from "./serviceInput";
+
 export function Editor({
+  existing,
   connection,
   sharedAgents,
   onClose,
   onDone,
 }: {
+  existing: Connection[];
   connection?: Connection;
   sharedAgents: string[];
   onClose: () => void;
-  onDone: () => Promise<void>;
+  onDone: (saved: Connection, check: boolean) => Promise<void>;
 }) {
   const [name, setName] = useState(connection?.name || "");
   const [title, setTitle] = useState(connection?.title || "");
@@ -21,6 +25,10 @@ export function Editor({
   const [url, setUrl] = useState("");
   const [approvedOrigin, setApprovedOrigin] = useState<string>();
   const [command, setCommand] = useState("");
+  const [paste, setPaste] = useState("");
+  const [parsing, setParsing] = useState(false);
+  const [pasteError, setPasteError] = useState("");
+  const proposed = suggestName(title, type === "stdio" ? "" : url, existing);
   const [args, setArgs] = useState("");
   const [account, setAccount] = useState(connection?.accountLabel || "");
   const [token, setToken] = useState("");
@@ -32,7 +40,9 @@ export function Editor({
   const [pending, setPending] = useState(false);
   const saving = React.useRef(false);
   const [error, setError] = useState("");
-  const [transferHeaders, setTransferHeaders] = useState<Record<string, string>>({});
+  const [transferHeaders, setTransferHeaders] = useState<
+    Record<string, string>
+  >({});
   const [importedTools, setImportedTools] = useState<string[]>();
   const [importRange, setImportRange] = useState<"current" | "imported">();
   const [importedCredentials, setImportedCredentials] = useState<
@@ -107,7 +117,10 @@ export function Editor({
     );
   };
   const transferFields =
-    type === "http-api" && connection && !connection.detected && definition?.command
+    type === "http-api" &&
+    connection &&
+    !connection.detected &&
+    definition?.command
       ? Object.keys(definition.env)
       : [];
   const loading = !!connection && !definition;
@@ -128,11 +141,14 @@ export function Editor({
   };
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (saving.current || loading || (reviewRange && !importRange)) return;
+    if (saving.current || parsing || loading || (reviewRange && !importRange))
+      return;
     saving.current = true;
     setPending(true);
     setError("");
     try {
+      if (type === "stdio" && args.includes("<替换为可信软件包名>"))
+        throw new Error("请将示例占位符替换为核对过的软件包名。");
       const next: Definition = {
         args: [],
         env: {},
@@ -167,7 +183,9 @@ export function Editor({
           next.cwd = undefined;
         }
         next.headers = JSON.parse(customHeaders);
-        for (const [key, value] of Object.entries(type === "http-api" ? importedValues : {})) {
+        for (const [key, value] of Object.entries(
+          type === "http-api" ? importedValues : {},
+        )) {
           if (!value) continue;
           next.headers = Object.fromEntries(
             Object.entries(next.headers).filter(
@@ -208,22 +226,30 @@ export function Editor({
       }
       const credentialMappings = transferFields.flatMap((name) => {
         const header = transferHeaders[name]?.trim();
-        return header ? [{
-          from: { field: "env", name },
-          to: { field: "headers", name: header },
-        }] : [];
+        return header
+          ? [
+              {
+                from: { field: "env", name },
+                to: { field: "headers", name: header },
+              },
+            ]
+          : [];
       });
-      await rpc("connections.save", {
+      const check =
+        (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") ===
+        "check";
+      const identifier = name.trim() || proposed;
+      const saved = await rpc<Connection>("connections.save", {
         ...(connection?.detected
           ? { sourceId: connection.sourceId, sourceName: connection.name }
           : { id: connection?.id }),
-        name,
-        title: title || name,
-        accountLabel: account || "用户标签",
+        name: identifier,
+        title: title.trim() || identifier,
+        accountLabel: account || "默认账号",
         definition: next,
         ...(credentialMappings.length ? { credentialMappings } : {}),
       });
-      await onDone();
+      await onDone(saved, check);
     } catch (error) {
       setError((error as Error).message);
     } finally {
@@ -249,7 +275,91 @@ export function Editor({
             保存后由 mcplink 托管此连接。原客户端配置保留在原处。
           </p>
         )}
-        <fieldset className="editor-fields" disabled={pending || loading}>
+        <fieldset
+          className="editor-fields"
+          disabled={pending || loading || parsing}
+        >
+          {!connection && type !== "http-api" && (
+            <details className="paste-panel">
+              <summary>粘贴 MCP 地址、JSON 或 TOML 配置</summary>
+              <p>仅解析一个服务，不自动连接。请勿粘贴密钥或完整客户端配置。</p>
+              <div className="samples">
+                {Object.entries({
+                  "远程 MCP":
+                    '{"mcpServers":{"docs":{"url":"https://example.com/mcp"}}}',
+                  "本地 npx":
+                    '{"command":"npx","args":["-y","<替换为可信软件包名>"]}',
+                  "本地 uvx":
+                    '[mcp_servers.local]\ncommand = "uvx"\nargs = ["<替换为可信软件包名>"]',
+                }).map(([label, value]) => (
+                  <button
+                    type="button"
+                    className="text-button"
+                    key={label}
+                    onClick={() => {
+                      setPaste(value);
+                      setPasteError("");
+                    }}
+                  >
+                    {label} 示例
+                  </button>
+                ))}
+              </div>
+              <textarea
+                rows={3}
+                aria-label="粘贴配置"
+                spellCheck={false}
+                value={paste}
+                onChange={(e) => setPaste(e.target.value)}
+                placeholder={
+                  '{"mcpServers":{"docs":{"url":"https://example.com/mcp"}}}'
+                }
+              />
+              <button
+                type="button"
+                className="button small"
+                disabled={!paste.trim()}
+                onClick={async (e) => {
+                  const panel = e.currentTarget.closest("details");
+                  setParsing(true);
+                  try {
+                    const item = await rpc<{
+                      title: string;
+                      url: string;
+                      command: string;
+                      args: string;
+                    }>("connections.parse_input", { text: paste });
+                    setType(item.command ? "stdio" : "http");
+                    setTitle(item.title);
+                    setName("");
+                    updateUrl(item.url);
+                    setApprovedOrigin(undefined);
+                    setToken("");
+                    setAccount("");
+                    setEnvironment("{}");
+                    setCwd("");
+                    setCustomHeaders("{}");
+                    setCommand(item.command);
+                    setArgs(item.args);
+                    setPaste("");
+                    setPasteError("");
+                    panel?.removeAttribute("open");
+                  } catch (err) {
+                    setPasteError((err as Error).message);
+                  } finally {
+                    setParsing(false);
+                  }
+                }}
+              >
+                填入表单
+              </button>
+              {pasteError && (
+                <p role="alert" className="inline-error">
+                  {pasteError}
+                </p>
+              )}
+            </details>
+          )}
           <div className="form-grid">
             <label className="field">
               <span>显示名称</span>
@@ -260,13 +370,14 @@ export function Editor({
               />
             </label>
             <label className="field">
-              <span>接入名称</span>
+              <span>服务标识{!connection && " · 自动生成"}</span>
               <input
-                required
+                required={!!connection}
                 pattern={"[A-Za-z0-9_\\-]{1,80}"}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
-                placeholder="tencent_docs"
+                placeholder={proposed}
+                title="使用英文、数字、下划线或连字符，最多 80 个字符"
               />
             </label>
           </div>
@@ -276,9 +387,9 @@ export function Editor({
               value={type}
               onChange={(event) => setType(event.target.value)}
             >
-              <option value="http">HTTP MCP</option>
-              <option value="http-api">HTTP API → MCP</option>
-              <option value="stdio">本地进程 · STDIO</option>
+              <option value="http">粘贴服务地址 · HTTP MCP</option>
+              <option value="http-api">高级 · HTTP API 转 MCP</option>
+              <option value="stdio">运行本地服务 · STDIO</option>
             </select>
           </label>
           {type !== "stdio" ? (
@@ -305,7 +416,9 @@ export function Editor({
                       type="checkbox"
                       checked={approvedOrigin === privateOrigin}
                       onChange={(event) =>
-                        setApprovedOrigin(event.target.checked ? privateOrigin : undefined)
+                        setApprovedOrigin(
+                          event.target.checked ? privateOrigin : undefined,
+                        )
                       }
                     />
                     允许此 HTTPS 来源访问内网
@@ -333,16 +446,20 @@ export function Editor({
               {transferFields.length > 0 && (
                 <details className="field">
                   <summary>迁移已存环境变量</summary>
-                  <p className="field-help">填写目标请求头名称。保存时会核对目标服务并请你确认。</p>
+                  <p className="field-help">
+                    填写目标请求头名称。保存时会核对目标服务并请你确认。
+                  </p>
                   {transferFields.map((name) => (
                     <label className="field" key={name}>
                       <span>{name} 的目标请求头</span>
                       <input
                         value={transferHeaders[name] || ""}
-                        onChange={(event) => setTransferHeaders((current) => ({
-                          ...current,
-                          [name]: event.target.value,
-                        }))}
+                        onChange={(event) =>
+                          setTransferHeaders((current) => ({
+                            ...current,
+                            [name]: event.target.value,
+                          }))
+                        }
                         placeholder="可留空"
                         maxLength={256}
                         autoComplete="off"
@@ -430,7 +547,7 @@ export function Editor({
                 </div>
               )}
               <label className="field">
-                <span>Authorization 值</span>
+                <span>认证信息 · Authorization 值（选填）</span>
                 <input
                   type="password"
                   autoComplete="off"
@@ -441,12 +558,17 @@ export function Editor({
                       ? originChanged
                         ? "新地址的认证值"
                         : "留空保留现有认证"
-                      : "免登录服务可留空，按服务要求填写完整值"
+                      : "按要求填写完整值，例如 Bearer …，或留空检查登录要求"
                   }
                 />
               </label>
+              {!connection && (
+                <p className="field-help">
+                  使用网页登录的服务可先留空。检查提示需要授权时，选择“设置认证”。
+                </p>
+              )}
               <label className="field">
-                <span>账号标签</span>
+                <span>账号标签（选填）</span>
                 <input
                   value={account}
                   onChange={(event) => setAccount(event.target.value)}
@@ -477,6 +599,11 @@ export function Editor({
                 />
               </label>
             </>
+          )}
+          {type === "stdio" && (
+            <p className="field-help">
+              检查时会在本机执行命令。请先核对程序来源和所有参数。
+            </p>
           )}
           <details className="oauth-option">
             <summary>更多连接设置</summary>
@@ -522,15 +649,40 @@ export function Editor({
           </div>
         )}
         <footer className="modal-footer">
-          <button type="button" className="button" disabled={pending} onClick={close}>
+          <button
+            type="button"
+            className="button"
+            disabled={pending}
+            onClick={close}
+          >
             取消
           </button>
+          {!connection && type !== "http-api" && (
+            <button
+              className="button"
+              type="submit"
+              disabled={pending || parsing}
+            >
+              仅保存
+            </button>
+          )}
           <button
+            value={!connection && type !== "http-api" ? "check" : "save"}
             className="button primary"
-            disabled={pending || loading || (reviewRange && !importRange)}
+            disabled={
+              pending || parsing || loading || (reviewRange && !importRange)
+            }
           >
-            {(pending || (loading && !error)) && <Loader2 className="spin" size={15} />}
-            {connection?.detected ? "保存并纳入托管" : "保存连接"}
+            {(pending || (loading && !error)) && (
+              <Loader2 className="spin" size={15} />
+            )}
+            {connection?.detected
+              ? "保存并纳入托管"
+              : connection || type === "http-api"
+                ? "保存连接"
+                : type === "stdio"
+                  ? "保存并运行检查"
+                  : "保存并检查"}
           </button>
         </footer>
       </form>
@@ -581,7 +733,13 @@ export function CredentialDialog({
   const saveOauth = async () => {
     const port = callbackPort.trim();
     const parsed = port === "" ? null : Number(port);
-    if (parsed !== null && (!/^\d+$/.test(port) || !Number.isInteger(parsed) || parsed < 1 || parsed > 65535)) {
+    if (
+      parsed !== null &&
+      (!/^\d+$/.test(port) ||
+        !Number.isInteger(parsed) ||
+        parsed < 1 ||
+        parsed > 65535)
+    ) {
       throw new Error("本地回调端口须为 1–65535 的整数，或留空让系统分配。");
     }
     const result = await rpc<{ definition: Definition }>("oauth.configure", {
@@ -614,14 +772,26 @@ export function CredentialDialog({
     if (!working.current) onClose();
   };
   return (
-    <Modal title={`${connection.title} · 认证`} closeDisabled={pending} onClose={close}>
-      <form className="modal-body" onSubmit={(event) => {
-        event.preventDefault();
-        if (token) void submit(async () => {
-          await rpc("credentials.update", { id: connection.id, header: "Authorization", value: token });
-          await onDone();
-        });
-      }}>
+    <Modal
+      title={`${connection.title} · 认证`}
+      closeDisabled={pending}
+      onClose={close}
+    >
+      <form
+        className="modal-body"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (token)
+            void submit(async () => {
+              await rpc("credentials.update", {
+                id: connection.id,
+                header: "Authorization",
+                value: token,
+              });
+              await onDone();
+            });
+        }}
+      >
         <p className="muted">
           认证保存在系统凭据库，使用这项共享连接的 Agent 会共用更新后的值。
         </p>
@@ -723,10 +893,12 @@ export function CredentialDialog({
             className="button"
             type="button"
             disabled={pending || !oauthLoaded}
-            onClick={() => void submit(async () => {
-              await saveOauth();
-              await onDone();
-            })}
+            onClick={() =>
+              void submit(async () => {
+                await saveOauth();
+                await onDone();
+              })
+            }
           >
             保存 OAuth 设置
           </button>
@@ -735,12 +907,16 @@ export function CredentialDialog({
             className="button"
             type="button"
             disabled={pending || !oauthLoaded}
-            onClick={() => void submit(async () => {
-              await saveOauth();
-              const result = await rpc<{ url: string }>("oauth.start", { id: connection.id });
-              await rpc("browser.open", { url: result.url });
-              setOauth(true);
-            })}
+            onClick={() =>
+              void submit(async () => {
+                await saveOauth();
+                const result = await rpc<{ url: string }>("oauth.start", {
+                  id: connection.id,
+                });
+                await rpc("browser.open", { url: result.url });
+                setOauth(true);
+              })
+            }
           >
             <KeyRound size={15} />
             在浏览器授权
@@ -757,7 +933,12 @@ export function CredentialDialog({
           </div>
         )}
         <footer className="modal-footer">
-          <button type="button" className="button" disabled={pending} onClick={close}>
+          <button
+            type="button"
+            className="button"
+            disabled={pending}
+            onClick={close}
+          >
             关闭
           </button>
           <button className="button primary" disabled={pending || !token}>

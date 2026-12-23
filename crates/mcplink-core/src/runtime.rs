@@ -30,7 +30,7 @@ use std::{
 use tokio::{net::TcpListener, sync::Semaphore, task::JoinSet};
 use uuid::Uuid;
 
-pub const MANAGEMENT_API: u64 = 24;
+pub const MANAGEMENT_API: u64 = 25;
 const MAX_CONNECTIONS: usize = 256;
 const MAX_REQUESTS: usize = 64;
 const MAX_SESSIONS: usize = 4096;

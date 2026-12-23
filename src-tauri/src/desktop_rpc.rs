@@ -19,7 +19,9 @@ pub fn validate(method: &str, params: &Value) -> Result<(), String> {
         "changes.preview_restore" | "changes.restore" => &["operationId"],
         "cli.check" | "cli.inspect" => &["manifest"],
         "cli.generate" => &["id", "name", "output", "tools"],
-        "connections.adopt_source" | "connections.import" => &["sourceId", "name"],
+        "connections.adopt_source" => &["sourceId", "name"],
+        "connections.import" => &["sourceId", "name", "expectedConnectionId"],
+        "connections.parse_input" => &["text"],
         "connections.delete" => &["id"],
         "connections.detach" => &["id", "sourceId", "name"],
         "connections.detail"

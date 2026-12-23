@@ -31,6 +31,7 @@ pub enum Agent {
     Kimicode,
     Workbuddy,
     Qwenwork,
+    Antigravity,
     Pi,
     Doubaowork,
     #[serde(other)]
@@ -50,6 +51,7 @@ impl Agent {
             Self::Kimicode => "Kimi Code",
             Self::Workbuddy => "WorkBuddy",
             Self::Qwenwork => "千问办公",
+            Self::Antigravity => "Antigravity",
             Self::Pi => "Pi Agent",
             Self::Doubaowork => "豆包工作",
             Self::Removed => "已移除客户端",
@@ -65,6 +67,7 @@ impl Agent {
                 | Self::Kimicode
                 | Self::Workbuddy
                 | Self::Qwenwork
+                | Self::Antigravity
                 | Self::Pi
         )
     }
@@ -77,7 +80,7 @@ impl Agent {
         matches!(self, Self::Qwenwork | Self::Doubaowork)
     }
 
-    pub fn supported() -> [Self; 12] {
+    pub fn supported() -> [Self; 13] {
         [
             Self::Codex,
             Self::Hermes,
@@ -89,6 +92,7 @@ impl Agent {
             Self::Kimicode,
             Self::Workbuddy,
             Self::Qwenwork,
+            Self::Antigravity,
             Self::Pi,
             Self::Doubaowork,
         ]

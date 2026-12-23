@@ -4,7 +4,7 @@ Register an ordinary HTTP API as a managed service. mcplink exposes its configur
 
 ## Register and call
 
-This source build uses management API 24. Use matching builds of the desktop, CLI, backend and Bridge. When an older backend is running, stop it with its matching CLI or desktop before starting this build. Check the available commands with `mcplink schema`.
+This source build uses management API 25. Use matching builds of the desktop, CLI, backend and Bridge. When an older backend is running, stop it with its matching CLI or desktop before starting this build. Check the available commands with `mcplink schema`.
 
 From a source checkout:
 

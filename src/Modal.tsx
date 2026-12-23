@@ -3,13 +3,13 @@ import { X } from "lucide-react";
 
 export function Status({ value, label }: { value: string; label?: string }) {
   const labels: Record<string, string> = {
-    ready: "检查可用",
-    configured: "已配置",
+    ready: "检查通过",
+    configured: "未检查",
     error: "连接异常",
     needs_auth: "需要认证",
     disconnected: "已断开",
     authorizing: "等待授权",
-    applied: "待 Agent 加载",
+    applied: "已写入 · 待助手加载",
     failed: "操作失败",
     restored: "已恢复",
     conflict: "需要核对",

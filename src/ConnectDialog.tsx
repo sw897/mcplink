@@ -66,6 +66,7 @@ export function ConnectDialog({
   onClose,
   onDone,
   onNotice,
+  onVerify,
 }: {
   connections: Connection[];
   targetAgent?: Agent;
@@ -75,6 +76,7 @@ export function ConnectDialog({
   bindings: Binding[];
   onClose: () => void;
   onDone: () => Promise<void>;
+  onVerify: (connection: Connection) => void;
   onNotice: (notice: { text: string; error?: boolean }) => void;
 }) {
   const [targets, setTargets] = useState<string[]>(() => {
@@ -115,7 +117,15 @@ export function ConnectDialog({
   useEffect(() => {
     body.current?.scrollTo({ top: 0 });
   }, [hasPreview, results]);
+  const hasExternal = (source: Source) =>
+    bindings.some(
+      (item) =>
+        item.external &&
+        item.sourceId === source.id &&
+        connections.some((connection) => connection.id === item.connectionId),
+    );
   const isAvailable = (source: Source) =>
+    !hasExternal(source) &&
     !source.readOnly &&
     clients.some((client) => client.id === source.agent && client.configurable);
   const targetStatus = (source: Source) => {
@@ -125,6 +135,7 @@ export function ConnectDialog({
         connections.some((connection) => connection.id === item.connectionId) &&
         (!binding || item.name === binding.name),
     );
+    if (existing.some((item) => item.external)) return "请在入口详情关联";
     if (existing.some((item) => item.unavailable)) return "来源无法读取";
     if (existing.some((item) => item.missing))
       return existing.some((item) => !item.missing)
@@ -136,6 +147,12 @@ export function ConnectDialog({
     () =>
       sources
         .filter((source) => !binding || source.id === binding.sourceId)
+        .filter(
+          (source) =>
+            operation !== "upsert" ||
+            mode !== "direct" ||
+            source.agent !== "antigravity",
+        )
         .filter(
           (source) =>
             operation === "upsert" ||
@@ -151,19 +168,11 @@ export function ConnectDialog({
               ),
             ),
         ),
-    [sources, connections, bindings, operation, binding],
+    [sources, connections, bindings, operation, binding, mode],
   );
   useEffect(() => {
     const available = new Set(
-      visibleSources
-        .filter(
-          (source) =>
-            !source.readOnly &&
-            clients.some(
-              (client) => client.id === source.agent && client.configurable,
-            ),
-        )
-        .map((source) => source.id),
+      visibleSources.filter(isAvailable).map((source) => source.id),
     );
     if (operation === "upsert" && !binding)
       clients
@@ -241,7 +250,7 @@ export function ConnectDialog({
               plan.changes.every((change) => change.kind === "cleanup"),
             )
             ? "已清理失效绑定"
-            : "配置已写入，请在对应 Agent 重新加载 MCP"
+            : "配置已写入，请在相应助手中重新加载 MCP"
           : "部分目标未完成，请核对每项结果",
         error: all.some((result) => result.status !== "applied"),
       });
@@ -261,13 +270,14 @@ export function ConnectDialog({
               ? "核对配置变更"
               : "客户端导入配置"
             : binding
-              ? "管理 Agent 绑定"
-              : "接给 Agent"
+              ? "管理助手配置"
+              : "添加到助手"
       }
       wide
+      closeDisabled={pending}
       onClose={onClose}
     >
-      <div className="modal-body" ref={body}>
+      <div className="modal-body" ref={body} inert={pending}>
         <div className="connection-summary">
           <Server size={20} />
           <div>
@@ -288,9 +298,9 @@ export function ConnectDialog({
                 onChange={(event) => setOperation(event.target.value)}
               >
                 <option value="upsert">接入 / 更新配置</option>
-                <option value="disable">停用所选 Agent 的服务</option>
-                <option value="enable">启用所选 Agent 的服务</option>
-                <option value="remove">移除所选 Agent 的配置</option>
+                <option value="disable">停用所选助手的服务</option>
+                <option value="enable">启用所选助手的服务</option>
+                <option value="remove">移除所选助手的配置</option>
               </select>
             </label>
             {["disable", "enable"].includes(operation) && (
@@ -300,7 +310,7 @@ export function ConnectDialog({
             )}
             {operation === "upsert" && (
               <div className="mode-choices">
-                {!aggregate && (
+                {!aggregate && binding?.agent !== "antigravity" && (
                   <label className={mode === "direct" ? "chosen" : ""}>
                     <input
                       type="radio"
@@ -321,7 +331,7 @@ export function ConnectDialog({
                     checked={mode === "shared"}
                     onChange={() => setMode("shared")}
                   />
-                  <strong>{aggregate ? "统一入口" : "单服务入口"}</strong>
+                  <strong>{aggregate ? "统一入口" : "独立入口"}</strong>
                   <small>
                     {aggregate
                       ? "一个 mcplink 配置提供所选服务，复用各服务托管认证"
@@ -338,14 +348,14 @@ export function ConnectDialog({
                   onChange={(event) => setReplaceShared(event.target.checked)}
                 />
                 <div>
-                  <strong>替换目标配置中的单服务入口</strong>
+                  <strong>替换目标配置中的独立入口</strong>
                   <small>
                     仅移除同一来源中所选服务的托管共享条目；保留原生直连，并在预览中逐项列出。
                   </small>
                 </div>
               </label>
             )}
-            <h3 className="section-label">目标 Agent 与配置位置</h3>
+            <h3 className="section-label">选择助手和配置位置</h3>
             {operation === "upsert" &&
               bindings.some(
                 (item) =>
@@ -385,7 +395,9 @@ export function ConnectDialog({
                     {agentLabel(source.agent)} · {source.label}
                   </strong>
                   <small>
-                    {source.path}
+                    <span className="source-path" title={source.path}>
+                      {source.path}
+                    </span>
                     {!clients.some(
                       (client) =>
                         client.id === source.agent && client.installed,
@@ -436,56 +448,81 @@ export function ConnectDialog({
                 ))}
           </>
         )}
-        {plans.map((plan) => (
-          <div key={plan.planId}>
-            <h3>{plan.connection.title}</h3>
-            {plan.changes.map((change) => (
-              <div className="change-preview" key={change.id}>
-                <div>
-                  <span className={`agent-avatar ${change.agent}`}>
-                    {agentLabel(change.agent)[0]}
-                  </span>
-                  <strong>
-                    {agentLabel(change.agent)} · {change.sourceLabel}
-                  </strong>
-                  <span className="pill">
-                    {change.action === "remove"
-                      ? "移除配置"
-                      : change.action === "disable"
-                        ? "停用"
-                        : change.action === "enable"
-                          ? "启用"
-                          : change.mode === "shared"
-                            ? "共享账号"
-                            : "直连"}
-                  </span>
-                </div>
-                <p>
-                  {change.name} · {change.path}
-                </p>
-                {change.action === "upsert" && change.mode === "direct" && (
+        {!results &&
+          plans.map((plan) => (
+            <div key={plan.planId}>
+              <h3>{plan.connection.title}</h3>
+              {plan.changes.map((change) => (
+                <div className="change-preview" key={change.id}>
+                  <div>
+                    <span className={`agent-avatar ${change.agent}`}>
+                      {agentLabel(change.agent)[0]}
+                    </span>
+                    <strong>
+                      {agentLabel(change.agent)} · {change.sourceLabel}
+                    </strong>
+                    <span className="pill">
+                      {change.action === "remove"
+                        ? "移除配置"
+                        : change.action === "disable"
+                          ? "停用"
+                          : change.action === "enable"
+                            ? "启用"
+                            : change.mode === "shared"
+                              ? aggregate
+                                ? "统一入口"
+                                : "独立入口"
+                              : "直连"}
+                    </span>
+                  </div>
                   <p>
-                    直连会将连接设置写入上述文件，令牌会以明文保存。请核对项目文件的共享范围。
+                    {change.name} · {change.path}
                   </p>
-                )}
-                <p>
-                  {change.kind === "cleanup"
-                    ? "仅清理托管记录。"
-                    : change.reload}
-                </p>
-                <ChangeDiff change={change} />
-              </div>
-            ))}
-          </div>
-        ))}
+                  {change.action === "upsert" && change.mode === "direct" && (
+                    <p>
+                      直连会将连接设置写入上述文件，令牌会以明文保存。请核对项目文件的共享范围。
+                    </p>
+                  )}
+                  <p>
+                    {change.kind === "cleanup"
+                      ? "仅清理托管记录。"
+                      : change.reload}
+                  </p>
+                  <ChangeDiff change={change} />
+                </div>
+              ))}
+            </div>
+          ))}
+        {operation === "upsert" &&
+          results?.some((r) => r.status === "applied") && (
+            <div className="impact">
+              <strong>下一步 · 在助手中重新加载 MCP</strong>
+              <p>
+                如果助手没有刷新选项，请打开新会话或重启助手。尝试搜索服务并调用一个只读工具，确认新配置已生效。
+              </p>
+              {aggregate && connections.length === 1 && (
+                <button
+                  className="text-button"
+                  onClick={() => onVerify(connections[0])}
+                >
+                  检查入口工具
+                </button>
+              )}
+              <small>入口检查不代表助手已加载。</small>
+            </div>
+          )}
         {results?.map((result, index) => (
           <div className="result-row" key={index}>
             <Status value={result.status} />
             <p>
-              {result.name} ·{" "}
-              {sources.find((source) => source.id === result.sourceId)?.path ||
-                result.sourceId}{" "}
-              · {result.message}
+              {
+                clients.find(
+                  (client) =>
+                    client.id ===
+                    sources.find((s) => s.id === result.sourceId)?.agent,
+                )?.label
+              }{" "}
+              · {result.name} · {result.message}
             </p>
           </div>
         ))}
@@ -511,7 +548,7 @@ export function ConnectDialog({
             返回调整
           </button>
         )}
-        <button className="button" onClick={onClose}>
+        <button className="button" disabled={pending} onClick={onClose}>
           {results || (imports.length > 0 && !plans.length) ? "完成" : "取消"}
         </button>
         {!results && (!hasPreview || plans.length > 0) && (

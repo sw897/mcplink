@@ -47,7 +47,7 @@ flowchart LR
 
 The desktop includes on-demand GitHub Release updates with signed packages, explicit install confirmation and synchronization of recognized standalone CLIs. Install 0.4.1 manually until signed updater assets are attached. On macOS, defer this ad-hoc preview update if you rely on saved credentials; the new build may lose access to existing Keychain items.
 
-当前源码的 management API 为 24，使用经过双向认证的本机加密会话，数据语义版本沿用 5。升级前请用旧版本退出后台，再一起升级桌面、CLI 和 Bridge。原生配置指向独立 CLI 时，也需要更新该 CLI。
+当前源码的 management API 为 25，使用经过双向认证的本机加密会话，数据语义版本沿用 5。升级前请用旧版本退出后台，再一起升级桌面、CLI 和 Bridge。原生配置指向独立 CLI 时，也需要更新该 CLI。
 
 macOS 预览包为 **ad-hoc 签名、未公证**，Windows 包 **未签名**。本版本不宣称正式发布者签名或系统信任；实际状态和源码提交见平台构建清单，下载后按平台 SHA256SUMS 核对。Intel Mac 和 Linux 暂无已验收的安装包。兼容性、签名和校验详见[发布说明](docs/release-notes.md)与[发布指南](docs/release.md)。成功的 [CI 构建](https://github.com/sw897/mcplink/actions/workflows/ci.yml)也提供 `packages-*` 工件。
 
@@ -59,21 +59,27 @@ macOS 预览包为 **ad-hoc 签名、未公证**，Windows 包 **未签名**。�
 
 ## 快速上手
 
-1. 安装并打开 mcplink，或使用管理 CLI。
-2. 导入已有服务，添加本地 STDIO 命令、远程 MCP 地址，或注册 HTTP API 定义。
-3. 提供所需认证并查看工具。对 HTTP API，「查看工具」只读本地定义，不访问上游；「运行探测」须单独确认后才发出真实请求，可能产生费用或副作用。也可通过工具 CLI 明确调用一次。
-4. 创建统一入口，选择服务和工具范围，按需勾选[动态工具发现](#dynamic-tool-discovery)。将入口接到目标 Agent，核对并应用配置预览。
-5. 重新加载 Agent 的 MCP 配置，实际调用一次工具以确认可用。
+以下步骤对应当前源码构建的桌面版。已发布的 0.4.1 预览包界面有所不同。
+
+1. 打开「MCP 服务」，点击「添加 MCP」。可填写远程地址或本地命令，也可粘贴单个服务的基础 JSON 或 TOML 配置。粘贴只填表，请单独填写认证信息。
+2. 核对内容后保存并检查。本地命令会在检查时执行，请先确认程序和参数可信。检查失败时，从首页「需处理的服务」查看原因和处理建议。
+3. 点击「添加到助手」，选择已有统一入口或创建一个。核对开放的服务、工具和受影响的助手，再保存。已有助手共用这个入口，修改范围会同时影响它们。
+4. 首次接入时选择助手，预览并应用配置。已有入口可从「统一入口」添加到其他助手。独立入口和原生直连放在「高级方式」中。
+5. 在「工具中心」选择入口，搜索业务工具并查看参数。回到助手重载 MCP，实际调用一次只读工具，确认助手已加载配置并能访问服务。
+
+对于 HTTP API，「查看工具」只读取本地定义。「运行探测」须单独确认后才发出真实请求，可能产生费用或副作用。
 
 入口工具范围和工具 CLI 都可按搜索结果批量选择或取消，并保留搜索范围之外的选择；「清空全部选择」单独作用于全部工具。
 
-之后在 mcplink 中调整服务选择，不必更换 Agent 侧的入口。支持实时刷新的客户端会收到清单变更通知，其他客户端需要重载 MCP。也可使用「通知 Agent 刷新」或 `mcplink gateway refresh ENTRY_ID`。
+之后在 mcplink 中调整服务选择，不必更换助手侧的入口。支持实时刷新的客户端会收到清单变更通知，其他客户端需要重载 MCP。也可使用「通知助手刷新」或 `mcplink gateway refresh ENTRY_ID`。
 
 <a id="dynamic-tool-discovery"></a>
 
 ## 动态工具发现
 
-默认使用完整工具清单。在「创建统一入口」或「编辑统一入口」中勾选「动态工具发现」，保存后让 Agent 刷新 MCP。取消勾选即可恢复完整清单。
+当前源码的桌面版新建统一入口时默认勾选「按需加载工具」，编辑已有入口会保留原模式。取消勾选即可恢复完整清单。0.4.1 预览包的对应开关名为「动态工具发现」，需手动开启。保存后请让助手刷新 MCP。
+
+首页分别显示入口工具数和上次检查发现的业务工具数。例如，入口显示 4 个工具，仍能通过搜索使用数百个业务工具。工具数降幅只比较清单长度，不能据此推算 Token 用量。
 
 开启后，统一入口的 `tools/list` 只返回以下 4 个工具，无需预先加载所有业务工具的参数定义。未选择服务或所有成员的工具范围均设为空时，入口返回空清单。
 
@@ -94,7 +100,7 @@ macOS 预览包为 **ad-hoc 签名、未公证**，Windows 包 **未签名**。�
 
 ## 支持的 Agent
 
-Codex、Hermes、Claude Code、OpenCode、ZCode、DeepSeek Harness、OpenClaw、Kimi Code、WorkBuddy、千问办公 (QwenWork)、Pi Agent、豆包工作 (Doubao Work)。
+Codex、Hermes、Claude Code、OpenCode、ZCode、DeepSeek Harness、OpenClaw、Kimi Code、WorkBuddy、千问办公 (QwenWork)、Antigravity、Pi Agent、豆包工作 (Doubao Work)。
 
 各客户端的配置作用域、支持操作和接入要求见 [Agent 兼容矩阵](docs/agent-discovery.md)。项目或 profile 来源需显式添加；插件和系统托管等来源保留原有权限。
 

@@ -101,7 +101,7 @@ class Harness:
         self.results = []
         self.clients = []
         self.launchers = {agent:self.home/".local/bin"/(command + (".exe" if os.name == "nt" else ""))
-            for agent,command in {"codex":"codex","hermes":"hermes","claude":"claude","opencode":"opencode","zcode":"zcode","deepseek":"dsh","openclaw":"openclaw","kimicode":"kimi","pi":"pi"}.items()}
+            for agent,command in {"codex":"codex","hermes":"hermes","claude":"claude","opencode":"opencode","zcode":"zcode","deepseek":"dsh","openclaw":"openclaw","kimicode":"kimi","pi":"pi","antigravity":"agy"}.items()}
         self.launchers["workbuddy"] = (self.home / "AppData/Local/Programs/WorkBuddy/WorkBuddy.exe" if os.name == "nt"
             else self.home / "Applications/WorkBuddy.app/Contents/MacOS/WorkBuddy")
         self.launchers["qwenwork"] = (self.home / "AppData/Local/Programs/QwenWorkCN/QwenWorkCN.exe" if os.name == "nt"
@@ -173,7 +173,7 @@ class Harness:
     def run(self):
         snapshot = self.rpc("snapshot")
         assert len(snapshot["connections"]) == 3
-        assert {s["agent"] for s in snapshot["sources"]} == {"codex","hermes","claude","opencode","zcode","deepseek","openclaw","kimicode","workbuddy","qwenwork","pi"}
+        assert {s["agent"] for s in snapshot["sources"]} == {"codex","hermes","claude","opencode","zcode","deepseek","openclaw","kimicode","workbuddy","qwenwork","pi","antigravity"}
         assert next(binding for binding in snapshot["bindings"] if binding["name"] == "disabled_tool")["enabled"] is False
         assert next(c for c in snapshot["connections"] if c["name"]=="disabled_tool")["authKind"]=="none"
         self.passed("scan native sources and disabled service")

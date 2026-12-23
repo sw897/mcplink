@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { open } from "./desktop";
 import { Copy, FolderOpen, Loader2 } from "lucide-react";
-import { Connection, Json, Tool, rpc } from "./contracts";
+import { Connection, Json, Tool, dynamicToolLabel, rpc } from "./contracts";
 import { Modal } from "./Modal";
 
 type Descriptor = { tool: Tool; schemaHash: string };
@@ -54,10 +54,12 @@ const objectValue = (value: unknown): Json | undefined =>
     : undefined;
 
 export function CliDialog({
+  embedded = false,
   connection,
   connections,
   onClose,
 }: {
+  embedded?: boolean;
   connection: Connection;
   connections: Connection[];
   onClose: () => void;
@@ -195,15 +197,22 @@ export function CliDialog({
         }
       : { name: tool, service: undefined };
   };
+  const currentSource = connections.find((c) => c.id === source);
   const visibleTools = tools.filter((tool) =>
-    tool.name.toLowerCase().includes(search.toLowerCase()),
+    [tool.name, tool.description, toolLabel(tool.name).service].some((text) =>
+      text?.toLowerCase().includes(search.toLowerCase()),
+    ),
   );
-  return (
-    <Modal title="工具 CLI" wide className="cli-modal" onClose={onClose}>
+  const body = (
+    <>
       <div className="modal-body cli-workflow">
         <p className="field-help">
-          选择工具，查看参数，再生成终端命令。CLI 与 Agent
-          共用此连接的托管认证。
+          {currentSource?.dynamicTools &&
+            dynamicToolLabel(currentSource) + "。"}
+          {!loading &&
+            tools.length > 0 &&
+            `本次发现 ${tools.length} 个业务工具。 `}
+          选择工具查看参数，勾选后可生成终端命令。仅在确认调用后才执行业务工具。
         </p>
         <div className="cli-source">
           <label className="field">
@@ -654,7 +663,7 @@ export function CliDialog({
       </div>
       <footer className="modal-footer">
         <button className="button" onClick={onClose}>
-          关闭
+          {embedded ? "返回工具中心" : "关闭"}
         </button>
         <button
           className="button primary"
@@ -677,6 +686,13 @@ export function CliDialog({
           {pending || "生成 CLI"}
         </button>
       </footer>
+    </>
+  );
+  return embedded ? (
+    <section className="catalog-workflow">{body}</section>
+  ) : (
+    <Modal title="工具 CLI" wide className="cli-modal" onClose={onClose}>
+      {body}
     </Modal>
   );
 }

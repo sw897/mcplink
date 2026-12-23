@@ -176,21 +176,30 @@ function ToolRange({
 }
 
 export function GatewayDialog({
+  affected,
+  additions,
   connection,
   connections,
   onClose,
   onDone,
 }: {
+  additions?: Connection[];
+  affected: string[];
   connection?: Connection;
   connections: Connection[];
   onClose: () => void;
   onDone: (entry: Connection) => Promise<void>;
 }) {
   const [title, setTitle] = useState(connection?.title || "mcplink");
-  const [dynamicTools, setDynamicTools] = useState(connection?.dynamicTools ?? false);
-  const [selected, setSelected] = useState(
-    connection?.members?.map((m) => m.connectionId) || [],
+  const [dynamicTools, setDynamicTools] = useState(
+    connection ? !!connection.dynamicTools : true,
   );
+  const [selected, setSelected] = useState([
+    ...new Set([
+      ...(connection?.members || []).map((m) => m.connectionId),
+      ...(additions || []).map((c) => c.id),
+    ]),
+  ]);
   const [pending, setPending] = useState(false);
   const saving = useRef(false);
   const [selections, setSelections] = useState<Record<string, string[] | null>>(
@@ -206,8 +215,11 @@ export function GatewayDialog({
   const available = connections.filter((c) => !c.detected && !c.members);
   const availableIds = new Set(available.map((service) => service.id));
   const missing = selected.filter((id) => !availableIds.has(id));
+  const noAddition =
+    additions && !additions.some((c) => selected.includes(c.id));
+  const cannotSave = !title.trim() || missing.length > 0 || !!noAddition;
   const save = async () => {
-    if (saving.current || missing.length > 0) return;
+    if (saving.current || cannotSave) return;
     saving.current = true;
     setPending(true);
     setError("");
@@ -236,7 +248,15 @@ export function GatewayDialog({
       wide
       onClose={onClose}
     >
-      <div className="modal-body">
+      <div className="modal-body" inert={pending}>
+        {affected.length > 0 && (
+          <div className="impact">
+            <strong>将影响 {affected.join("、")}</strong>
+            <p>
+              保存后，这些助手会共用下方选择的服务和工具权限。若要单独授权，请新建入口。
+            </p>
+          </div>
+        )}
         <label className="field">
           <span>入口名称</span>
           <input
@@ -246,8 +266,7 @@ export function GatewayDialog({
           />
         </label>
         <p className="field-help">
-          Agent 中的配置名称为
-          mcplink。每个入口可以选择不同的服务，账号授权与单服务入口、CLI 共用。
+          此名称只在本机显示。新接入助手时，配置名称为 mcplink。
         </p>
         <label className="target">
           <input
@@ -257,17 +276,20 @@ export function GatewayDialog({
             onChange={(event) => setDynamicTools(event.target.checked)}
           />
           <div>
-            <strong>动态工具发现</strong>
-            <small>只向 Agent 提供 4 个工具，按需搜索服务、查看参数并执行。管理和 CLI 仍使用完整清单。</small>
+            <strong>按需加载工具（推荐）</strong>
+            <small>
+              助手初始只加载 4
+              个入口工具，需要时再查找业务工具。关闭后加载完整清单。
+            </small>
           </div>
         </label>
         {dynamicTools && (
           <p className="field-help">
-            原工具名将从 MCP 清单中移除。业务调用共用 call_tool，审批时请核对目标工具和参数，避免一律自动批准。
+            业务调用共用 call_tool。请逐次核对目标工具和参数，避免全部自动批准。
           </p>
         )}
         <h3 className="section-label">
-          提供给 Agent 的服务 · 已选 {selected.length} 项
+          提供给助手的服务 · 已选 {selected.length} 项
         </h3>
         {missing.length > 0 && (
           <div className="warning-banner" role="alert">
@@ -278,9 +300,15 @@ export function GatewayDialog({
                   type="checkbox"
                   checked
                   disabled={pending}
-                  onChange={() => setSelected((current) => current.filter((member) => member !== id))}
+                  onChange={() =>
+                    setSelected((current) =>
+                      current.filter((member) => member !== id),
+                    )
+                  }
                 />
-                <span>不可用服务 <code>{id}</code></span>
+                <span>
+                  不可用服务 <code>{id}</code>
+                </span>
               </label>
             ))}
           </div>
@@ -322,9 +350,12 @@ export function GatewayDialog({
           <p className="muted">请先添加服务，或将已有服务纳入托管。</p>
         )}
         <p className="field-help">
-          保存后服务选择立即生效，无需重写 Agent 配置。请在 Agent
-          中刷新工具列表，必要时重新加载 MCP
-          或开启新会话。未选服务时入口不提供任何工具。
+          {connection
+            ? "保存后立即更新现有入口。请在助手中刷新工具清单。"
+            : "保存入口后，还需选择助手并应用配置。"}{" "}
+          {noAddition
+            ? "请至少保留一项本次要接入的服务。"
+            : !selected.length && "未选服务时入口不提供任何工具。"}
         </p>
         {error && (
           <div className="warning-banner" role="alert">
@@ -338,7 +369,7 @@ export function GatewayDialog({
         </button>
         <button
           className="button primary"
-          disabled={pending || !title.trim() || missing.length > 0}
+          disabled={pending || cannotSave}
           onClick={() => void save()}
         >
           {pending && <Loader2 size={15} className="spin" />}保存入口

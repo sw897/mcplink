@@ -38,7 +38,7 @@ python3 tests/e2e/run.py --record artifacts/e2e/core-local
 | `catalog_refresh.py` | 工具/资源/提示变更通知、入口隔离、手动刷新、停止后台后的巡检及官方 Pi 实时工具刷新（`--pi-package`） |
 | `catalog_pagination.py` | 动态上游的聚合分页快照、跨入口游标隔离、成员变更、手动刷新和对应种类通知后的游标失效 |
 | `remote_transports.py`、`oauth_clients.py` | 远程传输、出站地址与代理边界、会话换代、OAuth 注册与刷新、取消和固定端口复用 |
-| `desktop_ui.py` | 构建后界面流程与可访问性，包括缺失入口成员、晚到的表单回复、非法端口、异步关闭及重复导入。需要 Chrome 和 agent-browser；可用 `--forms-only` 仅跑恢复表单和 OpenAPI。 |
+| `desktop_ui.py` | 构建后界面流程与可访问性，包括缺失入口成员、晚到的表单回复、非法端口、异步关闭及重复导入。需要 Chrome 和 agent-browser。用 `--forms-only` 验证恢复表单和 OpenAPI，用 `--workspace-only` 验证粘贴配置、接入助手、复用入口和工具搜索。 |
 | `windows_desktop.py` | NSIS 隔离安装后验证后台启动和重复后台启动不创建窗口或 WebView2 资料目录，并发普通启动只创建一个主窗口。再用 Windows UI Automation 验证导航、弹窗取消、HTTP 探测、暂停/恢复、关闭到托盘及单实例重开。交互桌面不可用时失败。`--directory` 可在本地测试含桌面和 CLI 的未打包夹具目录，不覆盖安装流程。 |
 | `windows_background.py`、`daemon_lifecycle.py` | 暂停持久化、退出、残留端口冲突、并发重连与进程树清理。Linux 源码 CLI 可通过后者检查 SIGTERM 和进程组。 |
 | `windows_signing.py`、`windows_installer.py` | 签名拒绝边界，NSIS 隔离安装、旧版升级、重装及卸载保留数据。`--production` 检查从发布包安装得到的 CLI，签名候选还检查安装后的签名。 |

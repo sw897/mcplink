@@ -11,6 +11,7 @@ import subprocess
 import sys
 import traceback
 
+from agent_discovery import SUPPORTED
 from run import BINARY, FIXTURE, Harness, McpClient
 
 
@@ -49,7 +50,7 @@ def main():
 
     try:
         initial = snapshot()
-        assert len(initial["agents"]) == 12
+        assert sorted(a["id"] for a in initial["agents"]) == sorted(SUPPORTED)
         assert not any(a["installed"] for a in initial["agents"])
         assert {a["id"] for a in initial["agents"] if a["configurable"]} == {"doubaowork"}
         assert {a["id"] for a in initial["agents"] if a["supportsImport"]} == {"qwenwork", "doubaowork"}

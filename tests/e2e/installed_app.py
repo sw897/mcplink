@@ -108,7 +108,7 @@ def main():
             cli_files = {file.name: file.read_bytes() for file in cli_output.iterdir()}
             previous_info = plistlib.loads((args.previous_app / "Contents/Info.plist").read_bytes())
             report["previous_app_version"] = previous_info["CFBundleShortVersionString"]
-            if report["previous_management_api"] < 24:
+            if report["previous_management_api"] < 25:
                 current_cli = saved / "Contents/MacOS/mcplink"
                 denied = subprocess.run([str(current_cli), "status"], env=harness.environment,
                                         capture_output=True, encoding="utf-8", timeout=10)

@@ -219,7 +219,18 @@ impl Engine {
                         observed_bindings
                             .insert((binding.source_id.as_str(), binding.name.as_str()));
                     }
-                    let connection_id = binding.map(|binding| binding.connection_id.clone());
+                    let mut connection_id = binding.map(|binding| binding.connection_id.clone());
+                    let external = source.agent == Agent::Antigravity && binding.is_none();
+                    if external {
+                        // A reference is enough for display, never for mutation or adoption.
+                        let Ok(Some(target)) = self.bridge_target(&entry.definition) else {
+                            continue;
+                        };
+                        if !connections.iter().any(|c| c.id == target) {
+                            continue;
+                        }
+                        connection_id = Some(target.to_owned());
+                    }
                     let id = format!(
                         "detected:{}",
                         digest(format!("{}:{}", source.id, entry.name).as_bytes())
@@ -237,7 +248,10 @@ impl Engine {
                                 .any(|c| c.id == b.connection_id && c.revision != b.revision)
                     });
                     let source_id = binding.map_or(source.id.as_str(), |b| b.source_id.as_str());
-                    detected.push(json!({"id":id,"connectionId":connection_id,"sourceId":source_id,"agent":source.agent,"scope":source.scope,"project":source.project,"name":entry.name,"enabled":entry.definition.enabled,"transport":entry.definition.transport(),"changed":changed,"needsUpdate":needs_update,"error":entry.error,"mode":binding.map(|b|b.mode.as_str()).unwrap_or("direct")}));
+                    let mode = binding.map_or(if external { "shared" } else { "direct" }, |b| {
+                        b.mode.as_str()
+                    });
+                    detected.push(json!({"id":id,"connectionId":connection_id,"sourceId":source_id,"agent":source.agent,"scope":source.scope,"project":source.project,"name":entry.name,"enabled":entry.definition.enabled,"transport":entry.definition.transport(),"changed":changed,"needsUpdate":needs_update,"error":entry.error,"external":external,"mode":mode}));
                 }
             }
         }
@@ -282,7 +296,8 @@ impl Engine {
         )
     }
 
-    fn imported_bridge(&self, definition: &Definition) -> Result<Option<Connection>> {
+    // Inventory must not open or execute binaries named by a client configuration.
+    fn bridge_target<'a>(&self, definition: &'a Definition) -> Result<Option<&'a str>> {
         let Some(command) = definition.command.as_deref() else {
             return Ok(None);
         };
@@ -311,13 +326,6 @@ impl Engine {
         if !executable.is_absolute() {
             bail!("请使用绝对路径和标准 Bridge 参数关联已有连接");
         }
-        let current = std::env::current_exe().context("无法核对 Bridge 程序")?;
-        if config::canonical_path(executable)? != config::canonical_path(&current)?
-            && digest(&fs::read(executable).context("无法核对 Bridge 程序")?)
-                != digest(&fs::read(current).context("无法核对当前程序")?)
-        {
-            bail!("Bridge 程序与当前构建不同，请先更新入口程序");
-        }
         if definition.env.keys().any(|key| {
             !matches!(
                 key.as_str(),
@@ -339,6 +347,25 @@ impl Engine {
         if !data.is_absolute() || data.as_os_str() != self.data.as_os_str() {
             bail!("Bridge 使用其他管理数据目录，不能关联当前连接");
         }
+        Ok(Some(id))
+    }
+
+    fn imported_bridge(&self, definition: &Definition) -> Result<Option<Connection>> {
+        let Some(id) = self.bridge_target(definition)? else {
+            return Ok(None);
+        };
+        let executable = Path::new(definition.command.as_deref().context("缺少 Bridge 程序")?);
+        let current = std::env::current_exe().context("无法核对 Bridge 程序")?;
+        if config::canonical_path(executable)? != config::canonical_path(&current)? {
+            let candidate = fs::metadata(executable).context("无法核对 Bridge 程序")?;
+            if !candidate.is_file()
+                || candidate.len() != fs::metadata(&current)?.len()
+                || digest(&fs::read(executable).context("无法核对 Bridge 程序")?)
+                    != digest(&fs::read(current).context("无法核对当前程序")?)
+            {
+                bail!("Bridge 程序与当前构建不同，请先更新入口程序");
+            }
+        }
         Ok(Some(
             self.store
                 .connection(id)
@@ -346,7 +373,7 @@ impl Engine {
         ))
     }
 
-    fn import(&self, source_id: &str, name: &str) -> Result<Value> {
+    fn import(&self, source_id: &str, name: &str, expected_id: Option<&str>) -> Result<Value> {
         let source = self.source(source_id)?;
         let source_id = source.id.as_str();
         let entry = config::scan(&source)?
@@ -359,6 +386,23 @@ impl Engine {
             .iter()
             .find(|b| source.has_id(&b.source_id) && b.name == name)
         {
+            if source.agent == Agent::Antigravity || expected_id.is_some() {
+                anyhow::ensure!(
+                    expected_id.is_none_or(|id| id == binding.connection_id)
+                        && binding.mode == "shared"
+                        && entry.error.is_none()
+                        && entry.fingerprint == binding.fingerprint,
+                    "入口配置已变化，请刷新后核对"
+                );
+                let current = self
+                    .imported_bridge(&entry.definition)?
+                    .context("入口已变化")?;
+                anyhow::ensure!(
+                    current.id == binding.connection_id,
+                    "入口指向已变化，请刷新"
+                );
+                return Ok(current.public_value());
+            }
             return Ok(self
                 .store
                 .connection(&binding.connection_id)?
@@ -369,6 +413,10 @@ impl Engine {
         }
         config::check_source_import(&source, &entry.definition.original)?;
         if let Some(connection) = self.imported_bridge(&entry.definition)? {
+            anyhow::ensure!(
+                expected_id.is_none_or(|id| id == connection.id),
+                "入口指向已变化，请刷新"
+            );
             self.store.bind(&Binding {
                 connection_id: connection.id.clone(),
                 source_id: source_id.into(),
@@ -379,6 +427,10 @@ impl Engine {
             })?;
             return Ok(connection.public_value());
         }
+        anyhow::ensure!(
+            expected_id.is_none() && source.agent != Agent::Antigravity,
+            "请在原客户端维护原生服务"
+        );
         let id = uuid::Uuid::new_v4().to_string();
         let mut connection = Connection {
             members: None,
@@ -885,6 +937,20 @@ impl Engine {
                         .any(|b| b.source_id == source.id && b.name == name)
                 {
                     bail!("目标条目已由其他连接管理");
+                }
+                if source.agent == Agent::Antigravity && action == "upsert" {
+                    if mode != "shared" {
+                        bail!("Antigravity 仅支持共享接入，原生服务请在客户端维护");
+                    }
+                    if document["mcp_servers"].as_object().is_some_and(|servers| {
+                        servers.iter().any(|(other, raw)| {
+                            other != &name
+                                && crate::agent_config::antigravity_target(raw)
+                                    == Some(connection.id.as_str())
+                        })
+                    }) {
+                        bail!("Antigravity 已有指向此连接的入口，请先核对并关联已有配置");
+                    }
                 }
                 if action == "remove" && before.is_none() && binding.is_none() {
                     continue;
@@ -1530,6 +1596,7 @@ impl Engine {
             bail!("统一入口不保存账号授权，请在上游服务的账号中维护认证");
         }
         match method {
+            "connections.parse_input" => crate::agent_config::parse_input(required(&p, "text")?),
             "httpApi.import" => {
                 let permit = self
                     .imports
@@ -1647,7 +1714,13 @@ impl Engine {
             }
             "connections.import" => {
                 let _guard = self.mutation.lock().await;
-                self.import(required(&p, "sourceId")?, required(&p, "name")?)
+                self.import(
+                    required(&p, "sourceId")?,
+                    required(&p, "name")?,
+                    p.get("expectedConnectionId")
+                        .map(|_| required(&p, "expectedConnectionId"))
+                        .transpose()?,
+                )
             }
             "connections.detach" => {
                 let _guard = self.mutation.lock().await;

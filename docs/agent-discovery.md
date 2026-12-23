@@ -18,14 +18,23 @@
 | Kimi Code `kimicode` | `$KIMI_CODE_HOME/mcp.json`，默认 `~/.kimi-code/mcp.json` | `<项目>/.kimi-code/mcp.json` | `mcpServers`、`enabled`；不读取旧 kimi-cli 的 `~/.kimi` |
 | WorkBuddy `workbuddy` | `~/.workbuddy/mcp.json` | `<项目>/.workbuddy/mcp.json` | 严格 JSON 的 `mcpServers`；启停、信任与工具策略在客户端维护 |
 | 千问办公 `qwenwork` | `~/.qwenworkcn/mcp.json` | 当前用户来源 | 共享 JSON 存储支持配置事务和 `enabled`；身份隔离或迁移存储需在客户端确认配置 |
+| Antigravity `antigravity` | `~/.gemini/config/mcp_config.json` | Desktop 和 CLI 共用用户来源 | 统一入口或单服务共享入口，支持预览、启停、移除和恢复。其他原生 MCP、工作区与插件由客户端维护 |
 | Pi Agent `pi` | `$PI_CODING_AGENT_DIR/mcp.json`，默认 `~/.pi/agent/mcp.json` | `<项目>/.pi/mcp.json` | 内置 MCP 严格 JSON；支持 `enabled`，保留描述与工具暴露设置；项目信任在 Pi 中维护 |
 | 豆包工作 `doubaowork` | 客户端的自定义连接器设置 | 由客户端管理 | 生成 HTTP/STDIO 配置后在客户端保存；当前不托管其本地配置文件或建立绑定 |
+
+### Antigravity Desktop 和 CLI
+
+安装 Desktop 或 `agy` 之一即可管理用户来源。两者同时安装时，Agent 页只显示一项。配置格式参见 [Antigravity MCP 文档](https://antigravity.google/docs/mcp/)。
+
+- **已有入口**　刷新后打开 Antigravity，核对统一入口的启停与动态工具发现状态。显示“已识别 · 未关联”时，mcplink 按标准 Bridge 参数、运行环境、数据目录和本地连接 ID 匹配，不执行原生命令。选择“关联已有入口”后再核对程序是否与当前构建一致。关联只记录绑定，保留原名和配置文件。CLI 可用 `mcplink connections import --source <来源ID> --name <已有名称>` 完成关联。
+- **首次接入**　在“统一入口”中选好服务和工具范围，再选择 Antigravity，预览后应用一次即可。若已有同名原生服务或其他名称指向同一连接，请先核对原配置。带额外原生策略的条目留在 Antigravity 中维护。
+- **验证与退出管理**　通过 `agy mcp list` 核对注册状态，重新加载客户端后实际调用工具。解除绑定保留入口。需要删除配置时，使用已关联入口的“管理”操作并预览移除。
 
 ## 操作流程
 
 1. **盘点**：查看服务、客户端和来源。已有配置目录只表示发现来源，不代表已安装客户端或已登录。
 2. **准备连接**：导入已有条目或新建连接，完成授权并检查工具。共享接入前需检查成功。
-3. **接入**：按服务接入时默认使用单服务托管入口；需要聚合时在“统一入口”页保存服务选择，再接给 Agent。可写来源通过预览和应用事务处理；需要客户端确认的目标按界面提示完成设置。原生直连需明确选择。
+3. **接入助手**时，点击“添加到助手”，优先复用已有统一入口。保存前核对受影响的助手和工具范围。首次写入原生配置需预览并应用变更。需要客户端确认的目标按提示完成设置。“高级方式”保留独立入口与原生直连。
 4. **加载**：重新加载客户端或开启新会话，实际调用工具。写入、生成或复制成功均不代表客户端已获信任或已加载。
 5. **维护**：更新托管授权、同步直连定义，或恢复原生配置操作。仅生成配置不会产生绑定或配置操作历史。
 

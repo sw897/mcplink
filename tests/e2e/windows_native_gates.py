@@ -19,7 +19,7 @@ from windows_native_storage import NativeStorage, seed_accounts, verify_ntfs
 BASELINE_VERSION = "0.3.2"
 BASELINE_REVISION = "61e92213701848d565b9efa6990f7588eb17579a"
 BASELINE_MANAGEMENT_API = 22
-MANAGEMENT_API = 24
+MANAGEMENT_API = 25
 BASELINE_MANIFEST = (
     "windows-release-manifest.json",
     "a09ae1f797ef21971cfbe89412cebc8d0e498f558b672c95f35d200744f9e695",

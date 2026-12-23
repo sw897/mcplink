@@ -16,7 +16,7 @@ if (agent === "hermes") {
   entry = row.config;
   if (entry.transport !== "stdio") throw new Error("Expected native stdio transport");
 } else {
-  const raw = agent === "pi" ? JSON.parse(text.replace(/^\uFEFF/, "")) : ["qwenwork", "workbuddy"].includes(agent) ? JSON.parse(text) : JSON5.parse(text);
+  const raw = agent === "pi" ? JSON.parse(text.replace(/^\uFEFF/, "")) : ["qwenwork", "workbuddy", "antigravity"].includes(agent) ? JSON.parse(text) : JSON5.parse(text);
   entry = ["zcode", "openclaw", "opencode"].includes(agent) ? raw.mcp.servers[name] : raw.mcpServers[name];
   if (agent === "opencode") {
     if (entry.type !== "local" || entry.disabled) throw new Error("Invalid OpenCode local entry");
@@ -24,5 +24,5 @@ if (agent === "hermes") {
   }
 }
 if (!entry || typeof entry.command !== "string" || !Array.isArray(entry.args)) throw new Error("Invalid native command/args contract");
-if (entry.enabled === false || entry.enable === false) throw new Error("Native entry disabled");
+if (entry.disabled === true || entry.enabled === false || entry.enable === false) throw new Error("Native entry disabled");
 process.stdout.write(JSON.stringify({ command: entry.command, args: entry.args, env: entry.env || {}, ...(entry.cwd ? { cwd: entry.cwd } : {}) }));

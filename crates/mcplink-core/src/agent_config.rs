@@ -12,6 +12,9 @@ use std::{
 
 pub fn directory(agent: &Agent) -> Result<PathBuf> {
     let home = config::user_home()?;
+    if *agent == Agent::Antigravity {
+        return Ok(home.join(".gemini/config"));
+    }
     if *agent == Agent::Pi {
         let root = std::env::var("PI_CODING_AGENT_DIR")
             .ok()
@@ -94,6 +97,7 @@ fn source(
 pub fn default_path(agent: &Agent) -> Result<PathBuf> {
     let root = directory(agent)?;
     Ok(match agent {
+        Agent::Antigravity => root.join("mcp_config.json"),
         Agent::Zcode => root.join("cli").join("config.json"),
         Agent::Deepseek => root.join("profiles/desktop/cordis.patch.yml"),
         Agent::Openclaw => config::absolute_env("OPENCLAW_CONFIG_PATH")
@@ -219,12 +223,17 @@ pub fn default_sources() -> Result<Vec<Source>> {
         Agent::Kimicode,
         Agent::Workbuddy,
         Agent::Qwenwork,
+        Agent::Antigravity,
         Agent::Pi,
     ] {
         result.push(source(
             agent.clone(),
             default_path(&agent)?,
-            "用户 MCP",
+            if agent == Agent::Antigravity {
+                "用户 MCP · Desktop / CLI"
+            } else {
+                "用户 MCP"
+            },
             None,
             false,
         ));
@@ -326,6 +335,9 @@ pub fn source_from_params(agent: Agent, params: &Value, sources: &[Source]) -> R
         bail!("请选择完整的原生配置文件路径")
     }
     let path = config::source_path(&path)?;
+    if agent == Agent::Antigravity && path != config::source_path(&expected)? {
+        bail!("Antigravity 仅管理 Desktop 和 CLI 共享的用户 mcp_config.json")
+    }
     if agent == Agent::Qwenwork && path != config::source_path(&expected)? {
         bail!("千问办公仅适配当前用户 .qwenworkcn/mcp.json，请勿选择 SDK、身份存储或其他配置路径")
     }
@@ -377,7 +389,10 @@ pub fn parse(source: &Source, text: &str) -> Result<Value> {
     } else {
         json_config::parse(
             text,
-            !matches!(source.agent, Agent::Qwenwork | Agent::Workbuddy),
+            !matches!(
+                source.agent,
+                Agent::Qwenwork | Agent::Workbuddy | Agent::Antigravity
+            ),
         )?
     };
     if value.get("$include").is_some() || value.pointer("/mcp/$include").is_some() {
@@ -442,7 +457,10 @@ pub fn render(source: &Source, text: &str, name: &str, value: Option<&Value>) ->
     } else {
         json_config::render(
             text,
-            !matches!(source.agent, Agent::Qwenwork | Agent::Workbuddy),
+            !matches!(
+                source.agent,
+                Agent::Qwenwork | Agent::Workbuddy | Agent::Antigravity
+            ),
             &table_path(source),
             name,
             value,
@@ -450,11 +468,40 @@ pub fn render(source: &Source, text: &str, name: &str, value: Option<&Value>) ->
     }
 }
 
+// Native servers (including credential-bearing remote entries) stay client-owned.
+pub fn antigravity_target(raw: &Value) -> Option<&str> {
+    let executable = Path::new(raw["command"].as_str()?).file_name()?.to_str()?;
+    let args = raw["args"].as_array()?;
+    if !matches!(executable, "mcplink" | "mcplink.exe") || !args.iter().any(|arg| arg == "bridge") {
+        return None;
+    }
+    let index = args.iter().position(|arg| arg == "--connection")?;
+    args.get(index + 1)?.as_str()
+}
+
 pub fn normalize(raw: &Value, agent: &Agent, project: Option<&Path>) -> Result<Definition> {
     if *agent == Agent::Pi {
         return crate::pi_config::normalize(raw, project);
     }
     let fields = raw.as_object().context("MCP 服务需要映射")?;
+    if *agent == Agent::Antigravity {
+        if antigravity_target(raw).is_none()
+            || fields
+                .keys()
+                .any(|key| !matches!(key.as_str(), "command" | "args" | "env" | "disabled"))
+        {
+            bail!("仅可关联标准 mcplink Bridge，其他服务及工具策略请在 Antigravity 中维护")
+        }
+        let mut def: Definition = serde_json::from_value(raw.clone())
+            .map_err(|_| anyhow::anyhow!("Antigravity Bridge 参数无效"))?;
+        def.enabled = match raw.get("disabled") {
+            Some(value) => !value.as_bool().context("Antigravity disabled 需要布尔值")?,
+            None => true,
+        };
+        def.original = raw.clone();
+        def.original_agent = Some(agent.clone());
+        return Ok(def);
+    }
     let allowed = match agent {
         Agent::Qwenwork => vec![
             "type", "command", "args", "env", "url", "headers", "enabled",
@@ -703,6 +750,13 @@ pub fn native(def: &Definition, source: &Source) -> Result<Value> {
     if value.to_string().contains("${") {
         bail!("托管变量不能直接写入此客户端，请使用共享代理")
     }
+    if source.agent == Agent::Antigravity {
+        if antigravity_target(&value).is_none() {
+            bail!("Antigravity 仅支持共享接入")
+        }
+        value["disabled"] = json!(!def.enabled);
+        return Ok(value);
+    }
     if source.agent == Agent::Workbuddy {
         value["type"] = json!(if def.url.is_some() {
             "streamableHttp"
@@ -778,6 +832,10 @@ pub fn native(def: &Definition, source: &Source) -> Result<Value> {
 }
 
 pub fn set_enabled(value: &mut Value, agent: &Agent, enabled: bool) -> Result<()> {
+    if *agent == Agent::Antigravity {
+        value["disabled"] = json!(!enabled);
+        return Ok(());
+    }
     if *agent == Agent::Workbuddy {
         bail!("WorkBuddy 启停请在原客户端维护；此处可预览移除配置")
     }
@@ -804,4 +862,87 @@ pub fn check_import(source: &Source, _raw: &Value) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Only fill the add-service form. Do not resolve variables, launch a command,
+/// inherit client permissions, or persist anything from a pasted configuration.
+pub fn parse_input(text: &str) -> Result<Value> {
+    let text = text.trim();
+    if text.len() > 64 * 1024 {
+        bail!("请只粘贴一个服务的配置，最多 64 KiB");
+    }
+    let document: Value = if text.starts_with('{') {
+        json_config::parse(text, false)?
+    } else if text.starts_with("https://") || text.starts_with("http://") {
+        json!({"url":text})
+    } else {
+        toml::from_str(text)
+            .map_err(|_| anyhow::anyhow!("请粘贴服务地址或有效的 JSON、TOML 配置"))?
+    };
+    let root = document.as_object().context("需要服务配置对象")?;
+    let (title, entry) =
+        if let Some(table) = root.get("mcp_servers").or_else(|| root.get("mcpServers")) {
+            let items = table.as_object().context("需要服务配置表")?;
+            if root.len() != 1 || items.len() != 1 {
+                bail!("请只粘贴一个服务，不要包含其他配置");
+            }
+            let (key, value) = items.iter().next().context("缺少服务")?;
+            (key.as_str(), value.as_object().context("需要服务配置对象")?)
+        } else {
+            ("", root)
+        };
+    let local = entry.contains_key("command");
+    let kind = entry.get("type").map(|value| value.as_str().unwrap_or(""));
+    if entry.keys().any(|key| match key.as_str() {
+        "type" => false,
+        "command" | "args" => !local,
+        "url" | "serverUrl" => local,
+        _ => true,
+    }) || (entry.contains_key("url") && entry.contains_key("serverUrl"))
+        || !matches!(
+            (local, kind),
+            (_, None) | (true, Some("stdio")) | (false, Some("http" | "streamable-http"))
+        )
+    {
+        bail!(
+            "仅支持基本地址或命令配置。含认证、环境变量或工具策略的条目请在原客户端管理或手动核对。"
+        );
+    }
+    if local {
+        let command = entry["command"].as_str().context("启动命令应为字符串")?;
+        let args: Vec<String> =
+            serde_json::from_value(entry.get("args").cloned().unwrap_or_else(|| json!([])))
+                .map_err(|_| anyhow::anyhow!("启动参数应为字符串列表"))?;
+        if command.trim().is_empty()
+            || command.contains(['\n', '\r'])
+            || args.iter().any(|v| v.contains(['\n', '\r']))
+            || (args.len() == 1 && args[0].is_empty())
+        {
+            bail!("请检查启动命令及参数");
+        }
+        if matches!(
+            Path::new(command).file_name().and_then(|s| s.to_str()),
+            Some("mcplink" | "mcplink.exe")
+        ) && args.iter().any(|v| v == "bridge")
+        {
+            bail!("这是已有的 mcplink 入口，请从助手页关联，不能作为上游服务添加");
+        }
+        return Ok(json!({"title":title,"command":command,"url":"","args":args.join("\n")}));
+    }
+    let url = entry
+        .get("url")
+        .or_else(|| entry.get("serverUrl"))
+        .and_then(Value::as_str)
+        .context("缺少服务地址")?;
+    let parsed = url::Url::parse(url).context("请提供完整的 HTTP 或 HTTPS 服务地址")?;
+    if !(url.starts_with("http://") || url.starts_with("https://"))
+        || url.chars().any(char::is_whitespace)
+        || parsed.host_str().is_none()
+    {
+        bail!("请提供完整的 HTTP 或 HTTPS 服务地址");
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        bail!("请移除地址中的账号和密码，单独填写认证信息");
+    }
+    Ok(json!({"title":title,"url":url,"command":"","args":""}))
 }

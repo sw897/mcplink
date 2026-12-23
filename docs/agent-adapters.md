@@ -1,6 +1,6 @@
 # Agent 配置适配
 
-本文面向配置适配的使用与维护。完整客户端及作用域见[兼容矩阵](agent-discovery.md)。当前 management API 为 24。桌面、CLI 和后台应使用同一构建，实际命令以 `mcplink schema` 为准。
+本文面向配置适配的使用与维护。完整客户端及作用域见[兼容矩阵](agent-discovery.md)。当前 management API 为 25。桌面、CLI 和后台应使用同一构建，实际命令以 `mcplink schema` 为准。
 
 OpenCode 使用官方现行的 2.x `mcp.servers` / `disabled` 配置结构，前后台须使用同一构建。
 
@@ -65,6 +65,7 @@ OpenCode 字面 `${…}` 与托管层的变量语法冲突，目前拒绝导入�
 | Kimi Code | `KIMI_CODE_HOME` 下的 `mcp.json`、`mcpServers` 和 `enabled`。直连将完整 `Bearer ${env:NAME}` 引用写为 `bearerTokenEnvVar`。项目来源显式登记。 |
 | WorkBuddy | 严格 JSON `mcpServers`；`timeout` 小于 1000 的正整数按秒，其余按毫秒。导出要求启动与请求超时一致，并写为毫秒；原生启停、信任及工具策略不写进服务条目。带工具限制的连接使用共享入口。 |
 | 千问办公 | 当前用户共享 JSON 的 `mcpServers`，保留根偏好与 `cliConnectors`，拒绝跨表同名。身份隔离或迁移存储不写旧 JSON，不能把 SDK 路径当作桌面配置。 |
+| Antigravity | Desktop 和 CLI 共用严格 JSON 的 `mcpServers`。仅接入 mcplink 的 STDIO Bridge，`disabled` 为真时停用。现有入口需要明确关联后才能管理。 |
 | Pi Agent | 内置 MCP 严格 JSON，允许 UTF-8 BOM；保留 `description`、`exposure` 和 `toolExposure`，不修改项目信任。 |
 
 Pi 的用户目录支持绝对 `PI_CODING_AGENT_DIR` 或 `~/` 路径，默认 `~/.pi/agent`。适配契约核对于官方 `@earendil-works/pi-coding-agent` 1.5.1；旧包及替代内置 MCP 的第三方扩展不据此视为兼容。服务名仅允许英文字母、数字、连字符及下划线，并拒绝连字符/下划线的命名空间冲突。

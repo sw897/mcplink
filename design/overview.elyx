@@ -1,0 +1,22 @@
+// 工作台首页，示例数据。未检查时不推算工具数量。
+overview = frame {
+  width: 940px, height: 420px, fill: #f8f9f7,
+  children: [rail, title, add, stats, intro, entry, service],
+  rail = frame {
+    left: 0px, top: 0px, width: 178px, height: 420px, fill: #f1f3ef, children: [logo, menu],
+    logo = text {left: 24px, top: 28px, contents: "mcplink", fill: #213d34, font-size: 22},
+    menu = text {left: 24px, top: 84px, contents: "MCP 服务\n\nAI 助手\n\n统一入口\n\n工具中心\n\n账号与授权", font-family: "PingFang SC", font-size: 14, fill: #235846}
+  },
+  title = text {left: 210px, top: 28px, contents: "MCP 服务", font-family: "PingFang SC", font-size: 26, fill: #22372f},
+  add = frame {left: 788px, top: 24px, width: 120px, height: 42px, fill: #21765e, children: [label],
+    label = text {left: 20px, top: 10px, contents: "＋ 添加 MCP", font-family: "PingFang SC", font-size: 14, fill: .white}
+  },
+  stats = frame {left: 210px, top: 92px, width: 698px, height: 74px, fill: .white, children: [counts],
+    counts = text {left: 18px, top: 24px, contents: "已接入服务   2            已配置助手   1             统一入口   1             需处理   0", font-family: "PingFang SC", font-size: 15, fill: #215a45}
+  },
+  intro = text {left: 212px, top: 193px, contents: "日常办公   ·   按需加载 4 个入口工具   ·   已发现 36 个业务工具", font-family: "PingFang SC", font-size: 14, fill: #1b6752},
+  entry = text {left: 212px, top: 253px, contents: "全部       需要处理       远程服务       本地服务                       搜索服务或账号", font-family: "PingFang SC", font-size: 14, fill: #4c6259},
+  service = frame {left: 210px, top: 302px, width: 698px, height: 64px, fill: .white, children: [row],
+    row = text {left: 18px, top: 21px, contents: "团队文档                         Codex · 统一入口                       连接正常           管理", font-family: "PingFang SC", font-size: 14, fill: #22372f}
+  }
+}

@@ -11,6 +11,7 @@ export type Agent =
   | "kimicode"
   | "workbuddy"
   | "qwenwork"
+  | "antigravity"
   | "pi"
   | "doubaowork";
 export const agents: Agent[] = [
@@ -24,6 +25,7 @@ export const agents: Agent[] = [
   "kimicode",
   "workbuddy",
   "qwenwork",
+  "antigravity",
   "pi",
   "doubaowork",
 ];
@@ -81,6 +83,11 @@ export type Connection = {
   }[];
   editVersion?: string;
 };
+export function dynamicToolLabel(entry: Connection) {
+  return entry.members?.some((member) => member.includeTools?.length !== 0)
+    ? "按需加载 · 4 个入口工具"
+    : "按需加载 · 尚未开放工具";
+}
 export type Source = {
   id: string;
   agent: Agent;
@@ -100,6 +107,7 @@ export type Binding = {
   name: string;
   enabled: boolean;
   changed: boolean;
+  external?: boolean;
   needsUpdate?: boolean;
   missing?: boolean;
   unavailable?: boolean;
@@ -201,7 +209,13 @@ export type Dialog =
   | { kind: "background" }
   | { kind: "updates" }
   | { kind: "editor"; connection?: Connection }
-  | { kind: "gateway"; connection?: Connection }
+  | { kind: "route"; connections: Connection[]; targetAgent?: Agent }
+  | {
+      kind: "gateway";
+      connection?: Connection;
+      additions?: Connection[];
+      targetAgent?: Agent;
+    }
   | { kind: "cli"; connection: Connection }
   | { kind: "httpProbe"; connection: Connection }
   | {
@@ -252,6 +266,7 @@ export const agentLabel = (agent: Agent) =>
     kimicode: "Kimi Code",
     workbuddy: "WorkBuddy",
     qwenwork: "千问办公",
+    antigravity: "Antigravity",
     pi: "Pi Agent",
     doubaowork: "豆包工作",
   })[agent] || agent;
