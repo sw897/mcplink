@@ -3,7 +3,7 @@ import json
 import tomllib
 
 
-def exercise(h, browser, button, wait_for, audit):
+def exercise(h, browser, button, wait_for, audit, modal_checkbox):
     def check_width():
         wait_for("document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('dialog,.catalog-workflow,.overview,.agent-panel')].every(e=>e.scrollWidth<=e.clientWidth+1)")
 
@@ -32,14 +32,14 @@ def exercise(h, browser, button, wait_for, audit):
     wait_for("!!document.querySelector('dialog input[name=entry]:checked')")
     button("核对服务范围")
     wait_for("document.querySelectorAll('.gateway-member input:checked').length===1 && !!document.querySelector('dialog .target input:checked')")
-    browser("uncheck", ".gateway-member input:checked")
+    modal_checkbox(".gateway-member > .target input:checked", checked=False)
     wait_for("document.querySelector('dialog button.primary').disabled && document.querySelector('dialog').innerText.includes('至少保留')")
     browser("find", "label", "资料检索", "click")
     button("保存入口")
     wait_for("!!document.querySelector('dialog input[value=\"codex:user\"]')")
     path = h.home / ".codex/config.toml"
     original = path.read_bytes()
-    browser("check", 'dialog input[value="codex:user"]')
+    modal_checkbox('dialog input[value="codex:user"]')
     button("预览变更")
     browser("wait", "--text", "核对配置变更")
     assert path.read_bytes() == original

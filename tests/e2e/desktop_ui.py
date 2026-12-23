@@ -146,6 +146,21 @@ if (location.origin === ORIGIN) {
     def wait_for(expression):
         browser("wait","--fn",expression)
 
+    def modal_checkbox(selector, checked=True):
+        wait_for("!!document.querySelector(" + json.dumps(selector) + ") && !document.querySelector(" + json.dumps(selector) + ").disabled")
+        browser("scrollintoview", selector)
+        # A mounted input can still be clipped by the scrolling modal body.
+        # Wait for its real hit target before the single native checkbox action.
+        wait_for('''(() => {
+            const input = document.querySelector(SELECTOR);
+            const body = input?.closest('.modal-body');
+            if (!input || input.disabled || !body) return false;
+            const r = input.getBoundingClientRect(), b = body.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && r.top >= b.top && r.bottom <= b.bottom &&
+                input.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2));
+        })()'''.replace('SELECTOR', json.dumps(selector)))
+        browser("check" if checked else "uncheck", selector)
+
     def click_button(name):
         browser("find", "role", "button", "click", "--name", name, "--exact")
 
@@ -446,7 +461,7 @@ if (location.origin === ORIGIN) {
         browser("wait","--text","免认证服务")
         if args.workspace_only:
             from workspace_ui import exercise
-            exercise(harness, browser, click_button, wait_for, audit)
+            exercise(harness, browser, click_button, wait_for, audit, modal_checkbox)
             checks.append("guided connection, reuse of an existing entry, consistent counts and tool discovery")
             result["conclusion"] = "PASS"
             return
@@ -931,19 +946,7 @@ if (location.origin === ORIGIN) {
         button("添加到助手")
         wait_for("document.querySelectorAll('dialog .mode-choices input').length === 1 && document.querySelector('dialog .mode-choices')?.innerText.includes('统一入口')")
         hermes_target = 'dialog[open] .target input[type=checkbox][value="hermes:user"]'
-        wait_for("!!document.querySelector(" + json.dumps(hermes_target) + ") && !document.querySelector(" + json.dumps(hermes_target) + ").disabled")
-        browser("scrollintoview", hermes_target)
-        # A mounted input can still be clipped by the scrolling modal body.
-        # Wait for its real hit target before the single native checkbox action.
-        wait_for('''(() => {
-            const input = document.querySelector(SELECTOR);
-            const body = input?.closest('.modal-body');
-            if (!input || input.disabled || !body) return false;
-            const r = input.getBoundingClientRect(), b = body.getBoundingClientRect();
-            return r.width > 0 && r.height > 0 && r.top >= b.top && r.bottom <= b.bottom &&
-                input.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2));
-        })()'''.replace('SELECTOR', json.dumps(hermes_target)))
-        browser("check", hermes_target)
+        modal_checkbox(hermes_target)
         wait_for("document.querySelectorAll('dialog[open] .target input:checked').length === 1 && document.querySelector('dialog[open] .target input:checked')?.closest('label').innerText.includes('Hermes · 用户配置')")
         button("预览变更")
         browser("wait", "--text", "核对配置变更")
