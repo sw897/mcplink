@@ -32,9 +32,12 @@ def exercise(h, browser, button, wait_for, audit, modal_checkbox):
     wait_for("!!document.querySelector('dialog input[name=entry]:checked')")
     button("核对服务范围")
     wait_for("document.querySelectorAll('.gateway-member input:checked').length===1 && !!document.querySelector('dialog .target input:checked')")
-    modal_checkbox(".gateway-member > .target input:checked", checked=False)
+    # The driver resolves the selector again after each native click.
+    service, = [c for c in h.rpc("snapshot")["connections"] if c["title"] == "资料检索"]
+    member_input = f'.gateway-member > .target input[value="{service["id"]}"]'
+    modal_checkbox(member_input, checked=False)
     wait_for("document.querySelector('dialog button.primary').disabled && document.querySelector('dialog').innerText.includes('至少保留')")
-    browser("find", "label", "资料检索", "click")
+    modal_checkbox(member_input)
     button("保存入口")
     wait_for("!!document.querySelector('dialog input[value=\"codex:user\"]')")
     path = h.home / ".codex/config.toml"

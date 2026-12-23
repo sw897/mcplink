@@ -318,6 +318,7 @@ export function GatewayDialog({
             <label className="target" key={c.id}>
               <input
                 type="checkbox"
+                value={c.id}
                 checked={selected.includes(c.id)}
                 onChange={(e) =>
                   setSelected((previous) =>
