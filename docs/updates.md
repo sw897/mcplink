@@ -13,9 +13,9 @@ The desktop's **Software updates** panel checks GitHub Releases, downloads a pla
 
 Check the version and notes, download the package, then review and confirm installation. Downloads can be cancelled. The app stops its shared backend before installing and restarting. Reload the MCP entry in connected agents afterwards.
 
-只接受本项目已发布 Release 对应的 macOS Apple Silicon / Windows x64 更新包。新版本缺少本平台签名更新文件时，会显示「尚未提供本平台的签名更新包」，可以打开发布页面手动下载；不会把缺文件或网络失败显示成「已是最新」。0.3.3 起提供应用内更新功能。0.4.0 已补发双平台签名更新包。
+只接受本项目已发布 Release 对应的 macOS Apple Silicon / Windows x64 更新包。新版本缺少本平台签名更新文件时，会显示「尚未提供本平台的签名更新包」，可以打开发布页面手动下载；不会把缺文件或网络失败显示成「已是最新」。0.3.3 起提供应用内更新功能；0.4.0 已补发双平台签名更新包，0.4.1 初始预览尚未附签名更新包，请手动安装。
 
-Only packages for this repository's published macOS Apple Silicon and Windows x64 releases are accepted. Missing updater files are reported separately from an up-to-date result. In-app updates are available starting with 0.3.3. Signed updater assets are available for 0.4.0.
+Only packages for this repository's published macOS Apple Silicon and Windows x64 releases are accepted. Missing updater files are reported separately from an up-to-date result. In-app updates are available starting with 0.3.3; signed updater assets are available for 0.4.0, while the initial 0.4.1 preview requires manual installation until signed updater assets are attached.
 
 **macOS 0.3.3 → 0.4.0** 公开预览包使用 ad-hoc 签名。需要持续使用已保存凭据的用户请暂缓升级。实测中，旧桌面可能因钥匙串拒绝访问而无法停止后台。此时可用原版 CLI 执行 `mcplink gateway stop`，再回到更新面板重试。即使安装完成、配置和钥匙串条目仍在，新版后台也可能无法访问原凭据，导致 MCP 服务不可用。请勿删除原数据或放宽钥匙串权限。使用固定助手时请沿用匹配证书的本机签名部署。
 

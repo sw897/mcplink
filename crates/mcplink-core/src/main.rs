@@ -41,16 +41,25 @@ impl Bridge {
         &self,
         method: &str,
         params: P,
-        meta: RequestMetaObject,
+        mut meta: RequestMetaObject,
     ) -> Result<R, McpError> {
         let mut params = serde_json::to_value(params)
             .map_err(|_| McpError::internal_error("无法编码 MCP 请求参数", None))?;
-        // rmcp moves metadata from params into the context for every handler.
+        // The upstream client negotiates its own protocol and progress tokens.
+        for key in [
+            "io.modelcontextprotocol/protocolVersion",
+            "io.modelcontextprotocol/clientInfo",
+            "io.modelcontextprotocol/clientCapabilities",
+            "io.modelcontextprotocol/logLevel",
+            "progressToken",
+        ] {
+            meta.remove(key);
+        }
         if !meta.is_empty() {
             params["_meta"] = serde_json::to_value(meta)
                 .map_err(|_| McpError::internal_error("无法编码 MCP 请求元数据", None))?;
         }
-        let value = self
+        let mut value = self
             .client
             .call(
                 "mcp.request",
@@ -61,6 +70,15 @@ impl Bridge {
         if let Some(error) = value.get("rpcError") {
             return Err(serde_json::from_value(error.clone())
                 .unwrap_or_else(|_| McpError::internal_error("上游请求失败", None)));
+        }
+        // Deserializing legacy results bypasses rmcp's constructor default.
+        // rmcp strips resultType again when sending to a legacy peer.
+        if let Some(result) = value.as_object_mut()
+            && result
+                .get("resultType")
+                .is_none_or(serde_json::Value::is_null)
+        {
+            result.insert("resultType".into(), json!(ResultType::COMPLETE));
         }
         serde_json::from_value(value)
             .map_err(|_| McpError::internal_error("上游响应与能力声明不一致", None))

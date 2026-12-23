@@ -297,6 +297,12 @@ jobs:
               binaries[0].chmod(binaries[0].stat().st_mode | 0o111)
           with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as output:
               output.write(f'MCPLINK_E2E_CODEX={binaries[0].resolve()}\nMCPLINK_E2E_HERMES_SOURCE={source}\nMCPLINK_E2E_HERMES_PYTHON={python}\n')
+      - name: Bridge protocol compatibility
+        timeout-minutes: 3
+        shell: python {0}
+        run: |
+          import os, subprocess
+          subprocess.run([os.environ['MCPLINK_E2E_HERMES_PYTHON'], '-u', 'tests/e2e/bridge_protocol.py', '--record', 'artifacts/e2e/ci-bridge-protocol'], check=True)
       - name: Native Codex and Hermes single-entry calls, refresh and recovery
         timeout-minutes: 6
         shell: python {0}

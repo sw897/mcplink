@@ -20,6 +20,7 @@ python3 tests/e2e/run.py --record artifacts/e2e/core-local
 
 | 入口 | 覆盖范围 |
 | --- | --- |
+| `bridge_protocol.py` | 使用安装了 `mcp==2.3.0` 的 Python 运行 `python3 tests/e2e/bridge_protocol.py --record artifacts/e2e/local-bridge-protocol`。覆盖动态网关与单服务直连的 discover 和 initialize 握手、文档正文、资源、提示词、网关 RPC 错误、逐跳元数据隔离和旧协议响应。省略 `--record` 时在系统临时目录保留报告。 |
 | `frontend.py` | 真实前端生产构建、模块/样式/字体与公开资源、仅服务生成目录、开发刷新、端口占用及退出清理 |
 | `runtime_session.py` | 桌面与 Bridge 共用的内存 Session，并发认证、拒绝后明确重试、实例更换重新认证和中断后无业务重放。先运行 `cargo build --locked -p mcplink-core --features test-fixtures --example runtime_session`。`openapi.py` 的迁移确认场景也使用此测试程序。 |
 | `macos_keychain.py` | 独立临时钥匙串与合成身份；两个不同构建的调用者复用同一固定凭据助手，拒绝错误调用者和散列，普通操作不显示系统授权 UI；不接触日常凭据 |

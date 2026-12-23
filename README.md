@@ -7,7 +7,7 @@ mcplink 是一个桌面 / CLI 工具，可以把多个 MCP Server 或 HTTP API �
 
 A desktop and CLI tool that turns MCP servers or HTTP APIs into one Agent MCP entry, and turns MCP into a CLI for agents without MCP support.
 
-免费、MIT 开源，全本机管理功能，无需注册账号。上游服务仍保留各自的认证与访问要求。当前公开发布为 **[0.4.0 预览版](https://github.com/sw897/mcplink/releases/tag/v0.4.0)**。
+免费、MIT 开源，全本机管理功能，无需注册账号。上游服务仍保留各自的认证与访问要求。当前公开发布为 **[0.4.1 预览版](https://github.com/sw897/mcplink/releases/tag/v0.4.1)**。
 
 [下载](#install-and-build) · [快速上手](#quick-start) · [动态工具发现](#dynamic-tool-discovery) · [HTTP API 转 MCP](#http-api-to-mcp) · [CLI 指南](docs/agent-cli.md) · [项目文档](docs/README.md)
 
@@ -18,7 +18,7 @@ A desktop and CLI tool that turns MCP servers or HTTP APIs into one Agent MCP en
 | 能力 | 使用方式 |
 | --- | --- |
 | 统一 MCP 接入 | 每个 Agent 配置一个 `mcplink` 入口，使用所选服务的工具、资源和提示词。支持命名空间、每入口工具范围、分页和清单刷新通知。 |
-| [动态工具发现](#dynamic-tool-discovery)（源码版） | 统一入口只列出 4 个工具。Agent 按需搜索业务工具、查看参数并调用，新增服务无需扩充初始工具清单。 |
+| [动态工具发现](#dynamic-tool-discovery) | 统一入口只列出 4 个工具。Agent 按需搜索业务工具、查看参数并调用，新增服务无需扩充初始工具清单。 |
 | MCP 转 CLI | 把 MCP 转为可在终端、脚本和自动化里直接调用的命令，提供给不支持 MCP 接入的 Agent。支持 JSON stdin、Schema 校验、结构化结果和契约检查，并共享认证。 |
 | HTTP API 转 MCP | 用声明式工具参数和 HTTP 请求/结果映射注册 Webservice，经同一个 MCP 入口和 CLI 使用，不必另写 MCP Server。 |
 
@@ -35,7 +35,7 @@ flowchart LR
 
 ## 安装
 
-下载 **[0.4.0 预览版](https://github.com/sw897/mcplink/releases/tag/v0.4.0)**，支持 macOS Apple Silicon 和 Windows x64。Release 提供安装包、独立 CLI、SHA-256 校验值和公开构建清单。
+下载 **[0.4.1 预览版](https://github.com/sw897/mcplink/releases/tag/v0.4.1)**，支持 macOS Apple Silicon 和 Windows x64。Release 提供安装包、独立 CLI、SHA-256 校验值和公开构建清单。
 
 | 平台 | 安装方式 |
 | --- | --- |
@@ -43,9 +43,9 @@ flowchart LR
 | Windows x64 | 运行 NSIS 安装包；也可使用独立 CLI ZIP。 |
 | 独立 CLI | 使用对应平台的 CLI 归档；或在源码目录运行 `cargo install --path crates/mcplink-core --locked`，并把 Cargo 的可执行目录加入 PATH。 |
 
-将应用与 CLI 保留在固定路径。桌面提供「软件更新」：按需从 GitHub Releases 检查、下载签名更新包，确认后安装并重启后台，自动同步可识别的独立 CLI。其余 CLI 需手动更新。从 0.3.3 更新至 0.4.0 时，请勾选「包含预览版」。**依赖已保存凭据的 macOS 用户请暂缓升级**，新版可能无法读取原钥匙串条目。操作与边界见[软件更新 / Software updates](docs/updates.md)。
+将应用与 CLI 保留在固定路径。桌面提供「软件更新」：按需从 GitHub Releases 检查、下载签名更新包，确认后安装并重启后台，自动同步可识别的独立 CLI。其余 CLI 需手动更新。0.4.1 初始预览尚未附签名更新包，请手动安装。**依赖已保存凭据的 macOS 用户请暂缓升级**，ad-hoc 签名的新版可能无法读取原钥匙串条目。操作与边界见[软件更新 / Software updates](docs/updates.md)。
 
-The desktop includes on-demand GitHub Release updates with signed packages, explicit install confirmation and synchronization of recognized standalone CLIs. Include previews to update from 0.3.3 to 0.4.0. On macOS, defer this update if you rely on saved credentials. The new build may lose access to existing Keychain items.
+The desktop includes on-demand GitHub Release updates with signed packages, explicit install confirmation and synchronization of recognized standalone CLIs. Install 0.4.1 manually until signed updater assets are attached. On macOS, defer this ad-hoc preview update if you rely on saved credentials; the new build may lose access to existing Keychain items.
 
 当前源码的 management API 为 24，使用经过双向认证的本机加密会话，数据语义版本沿用 5。升级前请用旧版本退出后台，再一起升级桌面、CLI 和 Bridge。原生配置指向独立 CLI 时，也需要更新该 CLI。
 
@@ -62,7 +62,7 @@ macOS 预览包为 **ad-hoc 签名、未公证**，Windows 包 **未签名**。�
 1. 安装并打开 mcplink，或使用管理 CLI。
 2. 导入已有服务，添加本地 STDIO 命令、远程 MCP 地址，或注册 HTTP API 定义。
 3. 提供所需认证并查看工具。对 HTTP API，「查看工具」只读本地定义，不访问上游；「运行探测」须单独确认后才发出真实请求，可能产生费用或副作用。也可通过工具 CLI 明确调用一次。
-4. 创建统一入口，选择服务和工具范围。使用源码构建时，可勾选[动态工具发现](#dynamic-tool-discovery)。将入口接到目标 Agent，核对并应用配置预览。
+4. 创建统一入口，选择服务和工具范围，按需勾选[动态工具发现](#dynamic-tool-discovery)。将入口接到目标 Agent，核对并应用配置预览。
 5. 重新加载 Agent 的 MCP 配置，实际调用一次工具以确认可用。
 
 入口工具范围和工具 CLI 都可按搜索结果批量选择或取消，并保留搜索范围之外的选择；「清空全部选择」单独作用于全部工具。
@@ -73,7 +73,7 @@ macOS 预览包为 **ad-hoc 签名、未公证**，Windows 包 **未签名**。�
 
 ## 动态工具发现
 
-**当前源码支持，已发布的 0.4.0 预览包尚未包含此功能。** 默认使用完整工具清单。在「创建统一入口」或「编辑统一入口」中勾选「动态工具发现」，保存后让 Agent 刷新 MCP。取消勾选即可恢复完整清单。
+默认使用完整工具清单。在「创建统一入口」或「编辑统一入口」中勾选「动态工具发现」，保存后让 Agent 刷新 MCP。取消勾选即可恢复完整清单。
 
 开启后，统一入口的 `tools/list` 只返回以下 4 个工具，无需预先加载所有业务工具的参数定义。未选择服务或所有成员的工具范围均设为空时，入口返回空清单。
 
@@ -138,7 +138,7 @@ mcplink cli check ./notes-cli/notes.mcplink.json
 
 注册基础 URL 和声明式 `httpApi` 工具定义，将路径、query、JSON 请求体和结果字段映射为 MCP 工具。
 
-源码仓库提供两个无需 Key 的示例。[安装包和独立 CLI 归档不包含这些文件](https://github.com/sw897/mcplink/releases/tag/v0.4.0)；请在克隆的源码目录中运行，或从 [`examples/http-api/`](examples/http-api/) 取用定义：
+源码仓库提供两个无需 Key 的示例。[安装包和独立 CLI 归档不包含这些文件](https://github.com/sw897/mcplink/releases/tag/v0.4.1)；请在克隆的源码目录中运行，或从 [`examples/http-api/`](examples/http-api/) 取用定义：
 
 ```sh
 mcplink connections save --stdin < examples/http-api/quickchart.json

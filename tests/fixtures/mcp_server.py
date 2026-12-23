@@ -205,7 +205,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.path == "/stats":
             with self.server.gate_lock:
                 gates = {name:state["arrivals"] for name,state in self.server.gates.items()}
-            return self.send(200, {"refreshes": self.server.refreshes, "calls": self.server.calls,"lists":self.server.lists,"schemaReads":self.server.schema_reads,"sessionVersions":list(self.server.sessions.values()),"registrations":self.server.registrations,"tokenAuthChecks":self.server.token_auth_checks,"requestedScopes":self.server.requested_scopes,"gates":gates,"forwardedMcplinkMeta":self.server.forwarded_mcplink_meta,"resourceReads":self.server.resource_reads,"unsupportedLists":self.server.unsupported_lists})
+            return self.send(200, {"refreshes": self.server.refreshes, "calls": self.server.calls,"lists":self.server.lists,"schemaReads":self.server.schema_reads,"sessionVersions":list(self.server.sessions.values()),"registrations":self.server.registrations,"tokenAuthChecks":self.server.token_auth_checks,"requestedScopes":self.server.requested_scopes,"gates":gates,"lastToolMetaKeys":self.server.last_tool_meta_keys,"forwardedMcplinkMeta":self.server.forwarded_mcplink_meta,"resourceReads":self.server.resource_reads,"unsupportedLists":self.server.unsupported_lists})
         if path.path == "/schema-external":
             self.server.schema_reads += 1
             return self.send(200,{"type":"string"})
@@ -296,6 +296,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(202, {})
             if request.get("method") == "tools/call":
                 self.server.calls += 1
+                self.server.last_tool_meta_keys = sorted(request.get("params", {}).get("_meta", {}))
                 if "mcplink" in request.get("params",{}).get("_meta",{}): self.server.forwarded_mcplink_meta += 1
                 if path == "/mcp-drop":
                     self.close_connection = True
@@ -342,6 +343,7 @@ def main():
     server.auth, server.codes, server.refreshes, server.calls = args.auth, {}, 0, 0
     server.resource_reads, server.unsupported_lists = 0, 0
     server.lists, server.schema_reads = 0, 0
+    server.last_tool_meta_keys = []
     server.forwarded_mcplink_meta = 0
     server.sessions = {}
     server.gates, server.gate_lock = {}, threading.Lock()
